@@ -287,9 +287,9 @@ main,.doc,section.view{grid-template-columns:minmax(0,1fr)}
 .s-panel h3{font-size:1.5rem}
 .s-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;padding:12px;border-radius:16px;background:var(--bg)}
 .s-row .s-t{font-family:var(--f-mono);font-weight:700;font-size:1.05rem;color:var(--muted);display:block}
-.s-row b{font-size:1.25rem;display:block;overflow-wrap:anywhere;line-height:1.2}
-.s-row .hint,.s-med p{display:block;line-height:1.3;overflow-wrap:anywhere}
-.s-med h3{overflow-wrap:anywhere}
+.s-row b{font-size:1.25rem;display:block;overflow-wrap:break-word;hyphens:auto;line-height:1.2}
+.s-row .hint,.s-med p{display:block;line-height:1.3;overflow-wrap:break-word;hyphens:auto}
+.s-med h3{overflow-wrap:break-word;hyphens:auto}
 .s-row .s-ok{font-weight:800;color:var(--ok);font-size:1.1rem}
 .s-row.taken{opacity:.7}
 .s-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -329,7 +329,8 @@ main,.doc,section.view{grid-template-columns:minmax(0,1fr)}
 .pillprev{width:84px;height:84px;border-radius:14px;background:var(--surface);border:1px solid var(--line);display:grid;place-items:center;flex:none}
 .shapes{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:8px}
 .shapes label{display:grid;justify-items:center;gap:2px;padding:8px 4px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer;font-size:.75rem;text-align:center;line-height:1.15}
-.shapes input,.swatches input{position:absolute;opacity:0;pointer-events:none}
+.shapes input,.swatches input{position:absolute;opacity:0;pointer-events:none;left:0;top:0;width:1px;height:1px}
+.shapes label{position:relative}
 .shapes label:has(input:checked){border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft);font-weight:700}
 .shapes label:has(input:focus-visible),.swatches label:has(input:focus-visible){outline:3px solid var(--accent);outline-offset:2px}
 .swatches{display:flex;flex-wrap:wrap;gap:8px}
@@ -348,6 +349,67 @@ footer b{font-family:var(--f-mono);color:var(--ink)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .pulse{animation:pulse 1.6s ease-in-out infinite}
 @keyframes pulse{50%{opacity:.55}}
+
+/* ===== Zoom y letra grande del teléfono (ayuda visual) =====
+   Con "tamaño de pantalla" o "tamaño de letra" al máximo, la pantalla útil queda
+   de 240-340 px: todo se acomoda en una columna y las palabras largas se parten bien. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+h1,h2,h3,.name,.s-med h3,.alert strong,.card h3,.cita h3,.dose .name{overflow-wrap:break-word;hyphens:auto}
+.head{flex-wrap:wrap}
+.head > :first-child{min-width:0;flex:1 1 180px}
+.medname > div{min-width:0}
+.kv{grid-template-columns:auto minmax(0,1fr)}
+.s-clock{font-size:clamp(2.1rem,13vw,3rem)}
+.s-time{font-size:clamp(1.7rem,10vw,2.3rem)}
+.s-big{font-size:clamp(1.25rem,6.5vw,1.6rem);padding:10px 14px;height:auto}
+.s-btn{font-size:clamp(1.05rem,5.2vw,1.2rem)}
+.s-mic{font-size:clamp(1.15rem,6vw,1.4rem)}
+.s-bubble{font-size:clamp(1.1rem,5.5vw,1.3rem)}
+.s-med h3{font-size:clamp(1.3rem,7vw,1.75rem)}
+@media (max-width:420px){
+  .s-fields{grid-template-columns:1fr}
+  .s-fields > div:empty{display:none}
+}
+@media (max-width:360px){
+  #simple{gap:12px;padding-left:max(10px,env(safe-area-inset-left,0px));padding-right:max(10px,env(safe-area-inset-right,0px))}
+  .s-doc{grid-template-columns:1fr;justify-items:center}
+  .s-bubble{width:100%;border-radius:22px}
+  .s-now{padding:14px 12px}
+  .s-med{flex-wrap:wrap}
+  .s-med .pill-ico{width:64px!important;height:64px!important}
+  .s-row{grid-template-columns:auto minmax(0,1fr);padding:10px}
+  .s-row > :last-child{grid-column:1/-1;width:100%}
+  .s-row .s-small{min-height:56px}
+  .s-alert{padding:12px}
+  .s-alert .row,.s-alert .s-small{width:100%}
+  .s-alert .row{flex-direction:column}
+  .s-grid{grid-template-columns:1fr}
+  .wrap{padding-left:max(10px,env(safe-area-inset-left,0px));padding-right:max(10px,env(safe-area-inset-right,0px))}
+  .kv{grid-template-columns:1fr;gap:0}
+  .kv dt{margin-top:6px}
+  .card{padding:12px}
+  .next{padding:14px}
+  .dose{grid-template-columns:6px minmax(0,1fr)}
+  .dose .acts{grid-column:1/-1;justify-content:flex-start;padding-left:12px}
+  .slot{grid-template-columns:56px minmax(0,1fr)}
+  .cita{grid-template-columns:1fr}
+  .stage{padding:12px}
+  .avatar.sprite{width:190px;height:250px}
+  .avatar.sprite .fig{height:470px}
+  .pillbox{padding:10px}
+  .pillhead{flex-wrap:wrap}
+  dialog{width:calc(100vw - 12px)}
+  dialog form{padding:14px}
+  .fgrid{grid-template-columns:1fr}
+  .shapes{grid-template-columns:repeat(auto-fill,minmax(64px,1fr))}
+  .brand h1{font-size:1.25rem}
+  .brand .clock{display:none}
+}
+@media (max-width:260px){
+  .s-mini{display:none}
+  .row.spread{flex-direction:column;align-items:stretch}
+}
+
 </style>
 
 <header class="top">
@@ -1160,7 +1222,8 @@ async function syncRemote(){
   }catch{}
 }
 document.addEventListener("visibilitychange", () => { if(!document.hidden) syncRemote(); });
-const APP_VER = "29 nov 2026";
+const APP_VER = "29 nov 2026 (b)";
+document.documentElement.setAttribute("lang", "es");
 document.querySelectorAll(".appver").forEach(e => e.textContent = "versión " + APP_VER);
 if(!window.claude){
   if("serviceWorker" in navigator && location.protocol === "https:" && !window.Capacitor?.isNativePlatform?.()) navigator.serviceWorker.register("sw.js").catch(() => {});
