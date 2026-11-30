@@ -310,6 +310,8 @@ main,.doc,section.view{grid-template-columns:minmax(0,1fr)}
 .s-alert.bp{border-color:var(--late);background:var(--late-soft)}
 .s-alert.rec{border-color:var(--due);background:var(--due-soft)}
 .s-alert.upd{border-color:var(--cita);background:var(--cita-soft)}
+.s-alert.cita{border-color:var(--cita);background:var(--cita-soft);border-width:3px;animation:citaPulse 2.4s ease-in-out infinite}
+@keyframes citaPulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--cita) 25%,transparent)}}
 .s-alert span{flex:1;min-width:180px}
 .s-exit{justify-self:center;background:none;border:0;color:var(--muted);text-decoration:underline;font-size:1rem;cursor:pointer;padding:12px}
 .s-unlock{position:fixed;inset:0;z-index:30;background:color-mix(in srgb,var(--bg) 88%,transparent);display:grid;place-items:center;padding:24px}
@@ -1158,7 +1160,7 @@ async function syncRemote(){
   }catch{}
 }
 document.addEventListener("visibilitychange", () => { if(!document.hidden) syncRemote(); });
-const APP_VER = "25 nov 2026";
+const APP_VER = "29 nov 2026";
 document.querySelectorAll(".appver").forEach(e => e.textContent = "versión " + APP_VER);
 if(!window.claude){
   if("serviceWorker" in navigator && location.protocol === "https:" && !window.Capacitor?.isNativePlatform?.()) navigator.serviceWorker.register("sw.js").catch(() => {});
@@ -1690,6 +1692,7 @@ function sCitaText(){
   return { c, text: `Su próxima cita es ${fechaH(c.fecha)}, a ${horaH(toMin(c.hora))}, de ${c.especialidad||"consulta"}${c.lugar ? ", en " + c.lugar.replace(/\s*·\s*/g, ", ").replace(/\s*\(.*?\)/g, "") : ""}.${c.preparacion ? " Recuerde: " + c.preparacion : ""}` };
 }
 async function sTake(list){
+  vibrar("ok");
   for(const d of list) await markDose(d.medId, d.t, "tomada");
   list.forEach(d => { delete SM.rep[`${ymd(new Date())}-${d.medId}-${d.t}`]; });
   const nx = sDoses().find(d => d.st==="pendiente");
@@ -1753,6 +1756,7 @@ function renderSimple(){
     $("#sFam").innerHTML = (cf.mensaje || FOTO_OK.test(cf.fotoFam||"")) ? `<div class="s-fam"><div class="s-lbl" style="font-size:1rem;font-weight:800;text-transform:uppercase;letter-spacing:.07em;opacity:.75">Mensaje de su familia</div>${FOTO_OK.test(cf.fotoFam||"") ? `<img src="${cf.fotoFam}" alt="Foto de la familia">` : ""}${cf.mensaje ? `<p>${esc(cf.mensaje)}</p>` : ""}</div>` : "";
   }
   sReminders(ds);
+  sCitaRem();
   renderSAlerts();
 }
 function renderSPanel(){
@@ -1798,7 +1802,7 @@ function sReminders(ds){
     r.n++; r.last = nowMin; SM.rep[k] = r;
     const grp = ds.filter(x => x.t === d.t && (x.st==="ahora"||x.st==="atrasada"));
     grp.forEach(x => { SM.rep[`${day}-${x.medId}-${x.t}`] = r; });
-    const was = sound; sound = true; beep(); sound = was;
+    const was = sound; sound = true; beep(); sound = was; vibrar("toma");
     setTimeout(() => sSay(`${firstName(SM.pid)}, ${r.n > 1 ? "le recuerdo que " : ""}es hora de ${grp.length>1 ? "sus pastillas: " + joinY(grp.map(x => x.med.nombre)) : "su " + medTxt(d.med) + ". Es la pastilla " + aspectoH(d.med)}. Cuando se la tome, toque el botón verde.`), 1300);
     break;
   }
@@ -1836,7 +1840,9 @@ $("#sUnlockBtn").onclick = async () => {
   try { if(!wake) { wake = await navigator.wakeLock.request("screen"); wake.addEventListener("release", () => { wake = null; }); } } catch {}
   const h = new Date().getHours();
   const msg = cfg().mensaje ? ` Su familia le manda decir: ${cfg().mensaje}` : "";
-  sSay(SM.pid ? `${h<12?"Buenos días":h<19?"Buenas tardes":"Buenas noches"}, ${firstName(SM.pid)}. Soy ${asName()}.${msg} ${sNowText(true)}` : "Hola. Primero hay que cargar sus datos.");
+  const cs = SM.pid && citasProximas([SM.pid]).find(([, c]) => c.fecha <= ymd(new Date(Date.now() + 86400000)));
+  sSay(SM.pid ? `${h<12?"Buenos días":h<19?"Buenas tardes":"Buenas noches"}, ${firstName(SM.pid)}. Soy ${asName()}.${cs ? " Importante: " + sCitaText().text : ""}${msg} ${sNowText(true)}` : "Hola. Primero hay que cargar sus datos.");
+  if(cs) vibrar("cita");
   renderSimple();
 };
 document.addEventListener("visibilitychange", async () => { if(!document.hidden && SM.on && SM.unlocked && !wake){ try { wake = await navigator.wakeLock.request("screen"); } catch {} } });
@@ -1940,7 +1946,11 @@ async function nativeInit(){
   try {
     await NAT.LN.createChannel({ id: "tomas", name: "Tomas de medicamento", description: "Avisos para tomar las pastillas", importance: 5, visibility: 1, sound: "aviso.wav", vibration: true, lights: true, lightColor: "#0E7A62" });
     await NAT.LN.createChannel({ id: "citas", name: "Citas médicas", description: "Recordatorios de citas", importance: 4, visibility: 1, sound: "aviso.wav", vibration: true });
-    await NAT.LN.registerActionTypes({ types: [{ id: "TOMA", actions: [{ id: "TOMADA", title: "Ya me la tomé", foreground: true }] }] });
+    await NAT.LN.createChannel({ id: "citas_alerta", name: "Citas médicas (insistente)", description: "Avisos repetidos el día de la cita", importance: 5, visibility: 1, sound: "aviso.wav", vibration: true, lights: true, lightColor: "#2D59A3" });
+    await NAT.LN.registerActionTypes({ types: [
+      { id: "TOMA", actions: [{ id: "TOMADA", title: "Ya me la tomé", foreground: true }] },
+      { id: "CITA", actions: [{ id: "ENCAMINO", title: "Ya voy en camino", foreground: true }, { id: "ENTERADA", title: "Enterada", foreground: false }] }
+    ] });
   } catch {}
   try { NAT.LN.addListener("localNotificationActionPerformed", a => onNatAction(a)); } catch {}
   try { NAT.App?.addListener("appStateChange", st => { if(st.isActive){ render(); queueNative(true); famQueue(); checkUpdate(); } }); } catch {}
@@ -1987,14 +1997,11 @@ async function scheduleNative(){
       }
     }
     const today = ymd(now);
-    [...S.citas.values()].filter(c => pids.includes(c.pacienteId) && c.estado !== "cancelada" && c.fecha >= today)
-      .sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora)).slice(0, 8).forEach((c, i) => {
-        const [y, m, d] = c.fecha.split("-").map(Number), hh = toMin(c.hora);
-        const eve = new Date(y, m-1, d-1, 19, 0).getTime(), pre = new Date(y, m-1, d, Math.floor(hh/60), hh%60).getTime() - 2*3600000;
-        const txt = `${c.especialidad || "Consulta"} ${fechaH(c.fecha)} a ${horaH(hh)}${c.lugar ? ", " + c.lugar.replace(/\s*\(.*?\)/g, "") : ""}.`;
-        if(eve > nowMs + 5000) list.push({ id: 1900000000 + i*2, channelId: "citas", smallIcon: "ic_stat_pill", iconColor: "#2D59A3", autoCancel: true, title: "Mañana tiene cita", body: txt, largeBody: txt + (c.preparacion ? " Recuerde: " + c.preparacion : ""), extra: { kind: "cita" }, schedule: { at: new Date(eve), allowWhileIdle: true } });
-        if(pre > nowMs + 5000) list.push({ id: 1900000001 + i*2, channelId: "citas", smallIcon: "ic_stat_pill", iconColor: "#2D59A3", autoCancel: true, title: "Su cita es en 2 horas", body: txt, largeBody: txt + (c.preparacion ? " Recuerde: " + c.preparacion : ""), extra: { kind: "cita" }, schedule: { at: new Date(pre), allowWhileIdle: true } });
-      });
+    citasProximas(pids).slice(0, 8).forEach(([cid, c], i) => {
+      const plan = citaPlan(cid, c); let j = 0;
+      plan.forEach(a => { if(a.at > nowMs + 5000 && j < 20) list.push({ id: 1900000000 + i*20 + (j++), channelId: "citas_alerta", smallIcon: "ic_stat_pill", iconColor: "#2D59A3", autoCancel: true,
+        actionTypeId: a.dia ? "CITA" : undefined, title: a.title, body: a.body, largeBody: a.body, extra: { kind: "cita", cid }, schedule: { at: new Date(a.at), allowWhileIdle: true } }); });
+    });
     const rc = recCfg();
     if(rc.presion){
       const [ph, pm] = String(rc.presionHora || "09:00").split(":").map(Number);
@@ -2025,6 +2032,7 @@ async function scheduleNative(){
 }
 async function onNatAction(a){
   const ex = a?.notification?.extra || {};
+  if(ex.kind === "cita" && a.actionId === "ENCAMINO" && ex.cid){ citaEnCamino(ex.cid); return; }
   if(ex.kind === "toma"){
     const today = ymd(new Date());
     if(a.actionId === "TOMADA" && ex.day === today){
@@ -2085,6 +2093,13 @@ function famDesired(){
       out[`pf-${day.replace(/-/g, "")}-${t}`] = { at, title: `⚠️ ${who} no ha marcado su pastilla`, message: `La de las ${sHora(t)} (${ds.map(d => d.med.nombre).join(", ")}) sigue sin marcarse después de ${mins} minutos. Llámale para confirmar.` };
     }
   }
+  citasProximas(pids).forEach(([cid, c]) => {
+    const [y, mo, d] = c.fecha.split("-").map(Number), hm2 = toMin(c.hora), cita = new Date(y, mo-1, d, Math.floor(hm2/60), hm2%60).getTime();
+    const who = firstName(c.pacienteId), txt = `${c.especialidad || "Consulta"} a las ${sHora(hm2)}${c.lugar ? " · " + c.lugar.replace(/\s*\(.*?\)/g, "") : ""}.${c.preparacion ? " Prep.: " + c.preparacion : ""}`;
+    const eve = new Date(y, mo-1, d-1, 20, 0).getTime(), pre = cita - 2*3600000, safe = String(cid).replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
+    if(eve > now + 60000 && eve <= lim) out[`pc-${safe}-a`] = { at: eve, title: `📅 Mañana ${who} tiene cita`, message: txt + " Recuérdaselo." };
+    if(pre > now + 60000 && pre <= lim && !ls.get("pf-cita-ok-" + cid, false)) out[`pc-${safe}-b`] = { at: pre, title: `📅 Hoy ${who} tiene cita en 2 horas`, message: txt + " Llámale para confirmar que ya se está arreglando." };
+  });
   return out;
 }
 async function famSync(){
@@ -2105,7 +2120,7 @@ async function famSync(){
     sched.__topic = topic;
     for(const [seq, w] of Object.entries(want)){
       if(sched[seq]) continue;
-      try { await famPost({ title: w.title, message: w.message, priority: 4, tags: ["warning"], delay: String(Math.floor(w.at / 1000)), sequence_id: seq }); sched[seq] = { at: w.at, message: w.message }; }
+      try { await famPost({ title: w.title, message: w.message, priority: seq.startsWith("pc-") ? 5 : 4, tags: [seq.startsWith("pc-") ? "calendar" : "warning"], delay: String(Math.floor(w.at / 1000)), sequence_id: seq }); sched[seq] = { at: w.at, message: w.message }; }
       catch { break; }
     }
     ls.set("pf-fam-sched", sched);
@@ -2128,6 +2143,41 @@ function famOnMark(m, t, estado){
 }
 window.addEventListener("online", () => famQueue());
 
+/* ---------- Citas: avisos insistentes ---------- */
+function citasProximas(pids){
+  const today = ymd(new Date());
+  return [...S.citas.entries()].filter(([, c]) => pids.includes(c.pacienteId) && c.estado !== "cancelada" && c.fecha >= today)
+    .sort((a, b) => (a[1].fecha + a[1].hora).localeCompare(b[1].fecha + b[1].hora));
+}
+const ayunoHoras = c => { const m = String(c.preparacion || "").toLowerCase(); if(!/ayun/.test(m)) return 0; const ns = (m.match(/\d+/g) || []).map(Number).filter(n => n >= 2 && n <= 16); return ns.length ? Math.max(...ns) : 8; };
+function citaPlan(cid, c){
+  const [y, mo, d] = c.fecha.split("-").map(Number), hm2 = toMin(c.hora), cita = new Date(y, mo-1, d, Math.floor(hm2/60), hm2%60).getTime();
+  const at = (dd, h, m = 0) => new Date(y, mo-1, d - dd, h, m).getTime();
+  const lugar = c.lugar ? ", en " + c.lugar.replace(/\s*\(.*?\)/g, "") : "", tipo = c.especialidad || "consulta", hora = horaH(hm2), quien = firstName(c.pacienteId);
+  const prep = c.preparacion ? " Recuerde: " + c.preparacion : "";
+  const out = [
+    { at: at(3, 10), title: "En 3 días tiene cita", body: `${tipo} ${fechaH(c.fecha)} a ${hora}${lugar}.` },
+    { at: at(1, 10), title: "Mañana tiene cita", body: `${tipo} mañana a ${hora}${lugar}.${prep}` },
+    { at: at(1, 18), title: "Mañana tiene cita · prepárese", body: `A ${hora}${lugar}.${prep}` },
+    { at: at(1, 21, 30), title: "Deje todo listo para mañana", body: `Su cita es a ${hora}. Deje listos sus papeles${/orina|frasco/i.test(c.preparacion||"") ? " y el frasco para la orina" : ""}, y ponga su alarma.` }
+  ];
+  const ay = ayunoHoras(c);
+  if(ay) out.push({ at: cita - ay*3600000, title: "Desde ahora ya no coma nada", body: `Ayuno para su ${tipo} de mañana a ${hora}. Solo puede tomar agua, si su doctor lo permite.` });
+  if(!ls.get("pf-cita-ok-" + cid, false)) [150, 120, 90, 60, 45, 30, 15].forEach(mins => out.push({ dia: true, at: cita - mins*60000,
+    title: mins >= 60 ? `Hoy tiene cita · en ${Math.floor(mins/60)} hora${mins >= 120 ? "s" : ""}${mins % 60 ? " y media" : ""}` : `¡Su cita es en ${mins} minutos!`,
+    body: `${quien}: ${tipo} a ${hora}${lugar}. Toque «Ya voy en camino» cuando salga.` }));
+  return out.sort((a, b) => a.at - b.at);
+}
+function citaEnCamino(cid){
+  ls.set("pf-cita-ok-" + cid, true); vibrar("ok");
+  const c = S.citas.get(cid);
+  if(c) famSend(`🚗 ${firstName(c.pacienteId)} ya va en camino a su cita`, `${c.especialidad || "Consulta"} a ${horaH(toMin(c.hora))}. Marcado a las ${sHora(new Date().getHours()*60 + new Date().getMinutes())}.`, 3, ["car"]);
+  if(SM.on){ SM.unlocked = true; $("#sUnlock").hidden = true; sSay("Muy bien. Que le vaya muy bien en su cita."); }
+  NAT.sig = ""; queueNative(true); famQueue(); renderSAlerts();
+}
+const VIB = { toma: [400, 200, 400, 200, 400], cita: [900, 250, 900, 250, 900, 250, 1500], ok: [60, 60, 60] };
+function vibrar(tipo){ try { navigator.vibrate?.(VIB[tipo] || 200); } catch {} }
+
 /* ---------- Recetas por terminar y presión del día ---------- */
 function recetasPorVencer(pids, dias){
   const today = ymd(new Date()), hasta = ymd(new Date(Date.now() + dias*86400000)), desde = ymd(new Date(Date.now() - 3*86400000));
@@ -2135,11 +2185,28 @@ function recetasPorVencer(pids, dias){
     .map(([id, m]) => ({ id, m, dias: Math.round((new Date(m.fin + "T00:00") - new Date(today + "T00:00")) / 86400000) }));
 }
 const bpToday = pid => [...S.registros.values()].some(r => r.pacienteId === pid && String(r.fechaHora).startsWith(ymd(new Date())) && r.presion);
+function sCitaRem(){
+  if(!SM.unlocked || !SM.pid) return;
+  const cp = citasProximas([SM.pid]).find(([, c]) => c.fecha === ymd(new Date())); if(!cp) return;
+  const [cid, c] = cp; if(ls.get("pf-cita-ok-" + cid, false)) return;
+  const now = new Date(), nowMin = now.getHours()*60 + now.getMinutes(), t = toMin(c.hora);
+  if(nowMin < t - 150 || nowMin > t) return;
+  if(SM.citaLast && nowMin - SM.citaLast < 15) return;
+  SM.citaLast = nowMin; vibrar("cita");
+  const was = sound; sound = true; beep(); sound = was;
+  setTimeout(() => sSay(`${firstName(SM.pid)}, hoy tiene cita a ${horaH(t)}. ${t - nowMin > 0 ? `Faltan ${t - nowMin >= 60 ? Math.floor((t - nowMin)/60) + " hora" + (t - nowMin >= 120 ? "s" : "") + (((t - nowMin) % 60) ? " y " + ((t - nowMin) % 60) + " minutos" : "") : (t - nowMin) + " minutos"}.` : ""} Cuando salga, toque «Ya voy en camino».`), 1300);
+}
 function renderSAlerts(){
   const box = $("#sAlerts"); if(!box) return;
   if(!SM.on || !SM.pid){ box.innerHTML = ""; return; }
   const rc = recCfg(), now = new Date(), nowMin = now.getHours()*60 + now.getMinutes();
   let h = "";
+  const cp = citasProximas([SM.pid]).find(([, c]) => c.fecha <= ymd(new Date(Date.now() + 86400000)));
+  if(cp){
+    const [cid, c] = cp, hoy = c.fecha === ymd(new Date()), ok = ls.get("pf-cita-ok-" + cid, false);
+    h += `<div class="s-alert cita"><span><b style="font-size:1.35rem">📅 ${hoy ? "HOY" : "MAÑANA"} tiene cita a ${esc(horaH(toMin(c.hora)))}</b><br>${esc(c.especialidad || "Consulta")}${c.lugar ? " · " + esc(c.lugar.replace(/\s*\(.*?\)/g, "")) : ""}${c.preparacion ? `<br><small style="font-weight:600">Recuerde: ${esc(c.preparacion)}</small>` : ""}</span>
+      <div class="row" style="gap:8px">${hoy && !ok ? `<button class="s-small" type="button" data-cita-go="${esc(cid)}" style="background:var(--cita)">Ya voy en camino</button>` : ""}<button class="s-small" type="button" data-cita-say="${esc(cid)}" style="background:var(--sunk);color:var(--ink)">Escuchar</button></div></div>`;
+  }
   if(UPD.nuevo) h += `<div class="s-alert upd"><span>Hay una versión nueva del Pastillero</span><button class="s-small" id="sUpd" type="button" style="background:var(--cita)">Actualizar</button></div>`;
   if(rc.presion && nowMin >= toMin(rc.presionHora) && !bpToday(SM.pid)) h += `<div class="s-alert bp"><span>❤️ ¿Ya se tomó la presión hoy?</span><button class="s-small" id="sBpGo" type="button" style="background:var(--late)">Anotarla</button></div>`;
   recetasPorVencer([SM.pid], rc.recetaDias).forEach(r => {
@@ -2147,6 +2214,8 @@ function renderSAlerts(){
   });
   if(box.innerHTML !== h) box.innerHTML = h;
   const up = $("#sUpd"); if(up) up.onclick = () => { sSay("Voy a descargar la versión nueva. Cuando termine, toque el archivo y luego Instalar."); setTimeout(() => { location.href = UPD.nuevo.apk; }, 1500); };
+  box.querySelectorAll("[data-cita-go]").forEach(b => b.onclick = () => citaEnCamino(b.dataset.citaGo));
+  box.querySelectorAll("[data-cita-say]").forEach(b => b.onclick = () => { AS.interacted = true; sSay(sCitaText().text); });
   const bp = $("#sBpGo"); if(bp) bp.onclick = () => { AS.interacted = true; SM.panel = "presion"; renderSPanel(); sSay("Escriba su presión: el número de arriba y el de abajo."); setTimeout(() => $("#sSis")?.focus(), 50); };
 }
 
