@@ -1274,7 +1274,7 @@ async function syncRemote(){
   }catch{}
 }
 document.addEventListener("visibilitychange", () => { if(!document.hidden) syncRemote(); });
-const APP_VER = "2 dic 2026 (d)";
+const APP_VER = "2 dic 2026 (e)";
 document.documentElement.setAttribute("lang", "es");
 document.querySelectorAll(".appver").forEach(e => e.textContent = "versión " + APP_VER);
 if(!window.claude){
@@ -1814,6 +1814,7 @@ function openCfg(){
               <div class="field"><label for="f-vozTono">Tono de la voz</label><select id="f-vozTono" name="vozTono"><option value="normal" ${rc.vozTono==="normal"?"selected":""}>Normal</option><option value="aguda" ${rc.vozTono==="aguda"?"selected":""}>Más aguda</option><option value="grave" ${rc.vozTono==="grave"?"selected":""}>Más grave</option></select></div>
               <div class="field"><label for="f-vozVel">Velocidad</label><select id="f-vozVel" name="vozVel"><option value="normal" ${rc.vozVel==="normal"?"selected":""}>Normal</option><option value="lenta" ${rc.vozVel==="lenta"?"selected":""}>Más despacio</option></select></div>
             </div>
+            ${grabarHTML()}
             <div class="row" style="gap:8px">${["toma","cita","presion","animo"].map(k => `<button type="button" class="btn small ghost" data-voz-ej="${k}">▶ ${({toma:"Pastilla",cita:"Cita",presion:"Presión",animo:"Ánimo"})[k]}</button>`).join("")}</div>
           </div></div>
         <div class="field"><label for="f-animoOn">Preguntar cada día cómo se siente</label><select id="f-animoOn" name="animoOn"><option value="1" ${rc.animo?"selected":""}>Sí</option><option value="0" ${rc.animo?"":"selected"}>No</option></select></div>
@@ -1845,7 +1846,7 @@ function openCfg(){
       if(JSON.stringify(fam) !== JSON.stringify(famCfg())) await put("config", "familia", fam);
       const rec = { presion: d.bpOn === "1", presionHora: /^\d{2}:\d{2}$/.test(d.bpHora||"") ? d.bpHora : "09:00", recetaDias: Number(d.recDias) || 7,
         voz: d.vozOn !== "0", vozCitas: d.vozCitas !== "0", vozPresion: d.vozPresion !== "0", vozAnimo: d.vozAnimo !== "0",
-        vozEstilo: d.vozEstilo === "normal" ? "normal" : "carino", vozTono: ["aguda","grave"].includes(d.vozTono) ? d.vozTono : "normal", vozVel: d.vozVel === "lenta" ? "lenta" : "normal",
+        vozEstilo: d.vozEstilo === "normal" ? "normal" : "carino", grabDetalles: d.grabDet !== "0", vozTono: ["aguda","grave"].includes(d.vozTono) ? d.vozTono : "normal", vozVel: d.vozVel === "lenta" ? "lenta" : "normal",
         animo: d.animoOn === "1", animoHora: /^\d{2}:\d{2}$/.test(d.animoHora||"") ? d.animoHora : "10:00" };
       if(JSON.stringify(rec) !== JSON.stringify(recCfg())) await put("config", "recordatorios", rec);
       if(d.famActivo === "1" && topic.length < 12) toast("El tema debe tener al menos 12 letras o números");
@@ -1889,13 +1890,18 @@ function openCfg(){
       $("#iaOut").textContent = "✅ Funciona (" + c.model + "): " + iaLimpia(t); speak(iaLimpia(t)); }
     catch(e) { $("#iaOut").textContent = "❌ No funcionó: " + (e?.name === "TypeError" ? (window.Capacitor?.isNativePlatform?.() ? "sin internet." : "desde la página web esa IA no deja conectarse (o no hay internet). En la app de Android sí funciona; en la web usa OpenRouter.") : String(e?.message || e)); }
   };
+  grabarWire();
   document.querySelectorAll("[data-voz-ej]").forEach(b => b.onclick = async () => {
     const rcx = { ...recCfg(), vozEstilo: $("#f-vozEstilo").value, vozTono: $("#f-vozTono").value, vozVel: $("#f-vozVel").value };
     const pid = focusIds()[0], nom = firstName(pid) || "Oliva", m = [...S.meds.values()].find(x => x.pacienteId === pid && x.activo !== false);
-    const t = vozEstilo({ toma: `${nom}, es hora de su pastilla. ${m ? m.nombre : "Losartán"}, 1 tableta.`, cita: `${nom}, mañana tiene su cita a las 9 de la mañana. No se le olvide llevar su carnet.`,
+    const t = vozEstilo({ toma: `${nom}, es hora de su pastilla. ${m ? m.nombre.replace(/\s*\+\s*/g, " con ") : "Losartán"}, 1 tableta.`, cita: `${nom}, mañana tiene su cita a las 9 de la mañana. No se le olvide llevar su carnet.`,
       presion: `${nom}, es hora de tomarse la presión. Cuando termine, anótela en el teléfono.`, animo: `${nom}, ¿cómo se siente hoy? Toque una carita en el teléfono.` }[b.dataset.vozEj], rcx);
-    if(NAT.vozOk){ try { await NAT.Voz.probar({ id: 999002, at: Date.now() + 800, texto: t, ...vozParams(rcx) }); return; } catch {} }
-    const prev = voiceRate; voiceRate = vozParams(rcx).vel / 0.9; speak(t); voiceRate = prev;
+    const k = b.dataset.vozEj, g = grabaciones()[k], det = $("#f-grabDet").value !== "0";
+    const detTxt = vozEstilo({ toma: `${m ? m.nombre.replace(/\s*\+\s*/g, " con ") : "Losartán"}, 1 tableta.`, cita: "Laboratorio clínico mañana a las 9 de la mañana." }[k] || "", rcx);
+    if(NAT.vozOk){ try { if(g) await grabSync(); await NAT.Voz.probar({ id: 999002, at: Date.now() + 800, ...(g && NAT.grabOk?.[k] ? { audio: `voz/${k}.${grabExt(g.mime)}`, texto: det ? detTxt : "" } : { texto: t }), ...vozParams(rcx) }); return; } catch {} }
+    const prev = voiceRate; voiceRate = vozParams(rcx).vel / 0.9;
+    if(g){ try { stopSpeak(); const a = new Audio(g.data); a.onended = () => { if(det && detTxt) speak(detTxt); voiceRate = prev; }; await a.play(); return; } catch {} }
+    speak(t); voiceRate = prev;
   });
   $("#vozTest").onclick = () => {
     const prev = [voiceURI, voiceRate, voiceOn]; voiceURI = $("#f-voz").value; voiceRate = Number($("#f-vel").value) || 1; voiceOn = true;
@@ -2309,6 +2315,72 @@ function vozEstilo(t, rc = recCfg()){
   return String(t).replace(/(?<!\p{L})(pastillas?|citas?|presión|medicinas?|receta)(?!\p{L})/giu, w => { const r = dim[w.toLowerCase()] || w; return w[0] === w[0].toUpperCase() ? r[0].toUpperCase() + r.slice(1) : r; });
 }
 const vozParams = (rc = recCfg()) => ({ tono: rc.vozTono === "aguda" ? 1.25 : rc.vozTono === "grave" ? 0.8 : 1.0, vel: rc.vozVel === "lenta" ? 0.75 : 0.9 });
+function vozDetalle(n){
+  const limpio = x => String(x || "").replace(/\p{Extended_Pictographic}|\uFE0F/gu, "").replace(/\s*·\s*/g, ", ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
+  return limpio(String(n.body || "").split(/(?<=[.!?])\s/)[0]).slice(0, 120) + ".";
+}
+/* ---------- Grabaciones de la familia (viven en pf-data: viajan en el respaldo) ---------- */
+const GRAB_KINDS = { toma: "💊 Pastilla", cita: "📅 Cita", presion: "❤️ Presión", animo: "🙂 ¿Cómo se siente?" };
+const grabaciones = () => S.config.get("grabaciones") || {};
+const grabExt = m => /mp4|aac|m4a/.test(m || "") ? "m4a" : /ogg/.test(m || "") ? "ogg" : "webm";
+async function grabSync(){
+  NAT.grabOk = NAT.grabOk || {};
+  if(!window.capacitorExports) return;
+  const FS = natPlugin("Filesystem"), gr = grabaciones();
+  for(const k of Object.keys(GRAB_KINDS)){
+    const g = gr[k], key = "pf-grab-" + k, hecho = ls.get(key, "");
+    try {
+      if(g?.data){
+        const firma = g.fecha + "|" + grabExt(g.mime);
+        if(hecho !== firma){ await FS.writeFile({ path: `voz/${k}.${grabExt(g.mime)}`, data: g.data.split(",")[1], directory: "DATA", recursive: true }); ls.set(key, firma); }
+        NAT.grabOk[k] = true;
+      } else {
+        if(hecho){ for(const e of ["webm","m4a","ogg"]) try { await FS.deleteFile({ path: `voz/${k}.${e}`, directory: "DATA" }); } catch {} ls.set(key, ""); }
+        NAT.grabOk[k] = false;
+      }
+    } catch { NAT.grabOk[k] = false; }
+  }
+}
+function grabarHTML(){
+  const gr = grabaciones(), rc = recCfg();
+  return `<div class="field full"><label>🎙️ Su voz grabada (en lugar de la voz del teléfono)</label>
+    <p class="hint" style="margin:0 0 8px">Grabe un mensaje corto con su voz, por ejemplo: <i>"Mami, ya es hora de tu pastillita, te quiero mucho"</i>. Máximo 8 segundos. Las grabaciones viajan en el respaldo, así que puede grabarlas en su teléfono y pasarlas al de ella.</p>
+    <div style="display:grid;gap:8px">${Object.entries(GRAB_KINDS).map(([k, n]) => `<div class="row" style="gap:8px;align-items:center;flex-wrap:wrap" data-grab-row="${k}">
+      <b style="min-width:150px">${n}</b>
+      <button type="button" class="btn small" data-grab-rec="${k}">● Grabar</button>
+      <button type="button" class="btn small ghost" data-grab-play="${k}" ${gr[k] ? "" : "hidden"}>▶ Escuchar</button>
+      <button type="button" class="btn small ghost" data-grab-del="${k}" ${gr[k] ? "" : "hidden"}>Borrar</button>
+      <span class="hint" data-grab-st="${k}">${gr[k] ? "Grabada " + fCorta(String(gr[k].fecha).slice(0,10)) : "Sin grabar"}</span></div>`).join("")}</div>
+    <div class="field" style="margin-top:8px"><label for="f-grabDet">Después de su grabación</label><select id="f-grabDet" name="grabDet"><option value="1" ${rc.grabDetalles !== false ? "selected" : ""}>La voz del teléfono dice cuál pastilla o los datos de la cita</option><option value="0" ${rc.grabDetalles === false ? "selected" : ""}>Solo mi grabación</option></select></div></div>`;
+}
+function grabarWire(){
+  const st = k => document.querySelector(`[data-grab-st="${k}"]`);
+  const show = (k, on) => { document.querySelector(`[data-grab-play="${k}"]`).hidden = !on; document.querySelector(`[data-grab-del="${k}"]`).hidden = !on; };
+  let rec = null;
+  document.querySelectorAll("[data-grab-rec]").forEach(b => b.onclick = async () => {
+    const k = b.dataset.grabRec;
+    if(rec){ if(rec.k === k) rec.stop(); return; }
+    if(!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) return st(k).textContent = "Aquí no se puede grabar. Use la app en el teléfono.";
+    let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); } catch { return st(k).textContent = "Necesito permiso del micrófono."; }
+    const mime = ["audio/webm;codecs=opus", "audio/ogg;codecs=opus", "audio/mp4", "audio/webm"].find(m => MediaRecorder.isTypeSupported?.(m)) || "";
+    const mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : {}), parts = [];
+    let seg = 8; const tick = setInterval(() => { seg--; st(k).textContent = `🔴 Grabando… ${seg} s (toque ■ para terminar)`; if(seg <= 0) mr.stop(); }, 1000);
+    rec = { k, stop: () => mr.state === "recording" && mr.stop() };
+    mr.ondataavailable = e => e.data.size && parts.push(e.data);
+    mr.onstop = async () => {
+      clearInterval(tick); stream.getTracks().forEach(t => t.stop()); rec = null; b.textContent = "● Grabar"; b.classList.remove("danger");
+      const blob = new Blob(parts, { type: mr.mimeType || mime || "audio/webm" });
+      if(blob.size < 1500) return st(k).textContent = "Muy corta. Intente otra vez.";
+      const data = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(blob); });
+      const n = new Date(), gr = { ...grabaciones(), [k]: { data, mime: blob.type, fecha: `${ymd(n)}T${pad(n.getHours())}:${pad(n.getMinutes())}:${pad(n.getSeconds())}` } };
+      await put("config", "grabaciones", gr); show(k, true); st(k).textContent = "✅ Grabada. Toque ▶ para escucharla.";
+      NAT.sig = ""; queueNative(true);
+    };
+    mr.start(); b.textContent = "■ Terminar"; b.classList.add("danger"); st(k).textContent = `🔴 Grabando… ${seg} s (toque ■ para terminar)`;
+  });
+  document.querySelectorAll("[data-grab-play]").forEach(b => b.onclick = () => { const g = grabaciones()[b.dataset.grabPlay]; if(g) { try { stopSpeak(); new Audio(g.data).play(); } catch {} } });
+  document.querySelectorAll("[data-grab-del]").forEach(b => b.onclick = async () => { const k = b.dataset.grabDel, gr = { ...grabaciones() }; delete gr[k]; await put("config", "grabaciones", gr); show(k, false); st(k).textContent = "Sin grabar"; NAT.sig = ""; queueNative(true); });
+}
 function vozOtro(n){
   const k = n.extra?.kind, c = n.extra?.cid ? S.citas.get(n.extra.cid) : null;
   const nom = firstName(c?.pacienteId || focusIds()[0]) || "";
@@ -2321,10 +2393,13 @@ function vozOtro(n){
   const low = x => x ? x[0].toLowerCase() + x.slice(1) : x;
   return `${nom}, ${low(tt)}. ${b1}. Los detalles están en el teléfono.`;
 }
+function vozMeds(ds){
+  const cuanto = m => { const parts = String(m.dosis || "").split("·"); const c = parts.length > 1 ? parts[parts.length - 1].trim() : ""; return c ? ", " + vozDosis(c) : ""; };
+  return ds.map(d => d.med.nombre.replace(/\s*\+\s*/g, " con ") + cuanto(d.med)).join(". Y ");
+}
 function vozTexto(ds, t, r){
   const nom = firstName(ds[0].med.pacienteId) || "";
-  const cuanto = m => { const parts = String(m.dosis || "").split("·"); const c = parts.length > 1 ? parts[parts.length - 1].trim() : ""; return c ? ", " + vozDosis(c) : ""; };
-  const meds = ds.map(d => d.med.nombre.replace(/\s*\+\s*/g, " con ") + cuanto(d.med)).join(". Y ");
+  const meds = vozMeds(ds);
   return r ? `${nom}, todavía no marca su pastilla de las ${sHora(t).replace(/\.$/, "")}. ${meds}.`
            : `${nom}, es hora de su pastilla. ${meds}.`;
 }
@@ -2352,7 +2427,7 @@ async function scheduleNative(){
         const body = natBody(ds), look = ds.length === 1 ? `Es la ${aspectoH(ds[0].med)}.` : "";
         (k < 7 ? [0, 10, 20] : [0]).forEach((off, r) => {
           const when = at + off * 60000; if(when <= nowMs + 5000) return;
-          if(hablar && k < 7) voz.push({ id: natId(day, t, r), at: when, texto: vozTexto(ds, t, r) });
+          if(hablar && k < 7) voz.push({ id: natId(day, t, r), at: when, texto: vozTexto(ds, t, r), kind: "toma", det: vozMeds(ds) + "." });
           list.push({ id: natId(day, t, r), channelId: hablar ? "tomas_voz" : "tomas", actionTypeId: "TOMA", autoCancel: true, smallIcon: "ic_stat_pill", iconColor: "#0E7A62",
             title: r ? `Recordatorio · pastilla de las ${sHora(t)}` : `Hora de su pastilla · ${sHora(t)}`,
             body: r ? `Todavía no la marca: ${body}` : body, largeBody: `${r ? "Todavía no la marca: " : ""}${body}. ${look} Toque «Ya me la tomé» cuando se la tome.`,
@@ -2399,8 +2474,14 @@ async function scheduleNative(){
     if(NAT.vozOk){
       const rv = recCfg(), on = { cita: rv.vozCitas, receta: rv.vozCitas, seguimiento: rv.vozCitas, presion: rv.vozPresion, animo: rv.vozAnimo };
       list.forEach(n => { const k = n.extra?.kind; if(!on[k] || +n.schedule.at - nowMs > 7*86400000) return;
-        voz.push({ id: n.id, at: +n.schedule.at, texto: vozOtro(n) }); n.channelId = k === "cita" ? "citas_voz" : "tomas_voz"; });
-      const vp = vozParams(rv); voz.forEach(v => { v.texto = vozEstilo(v.texto, rv); Object.assign(v, vp); });
+        voz.push({ id: n.id, at: +n.schedule.at, texto: vozOtro(n), kind: k === "seguimiento" || k === "receta" ? "cita" : k, det: k === "cita" || k === "receta" ? vozDetalle(n) : "" }); n.channelId = k === "cita" ? "citas_voz" : "tomas_voz"; });
+      const vp = vozParams(rv), gr = grabaciones(); await grabSync();
+      voz.forEach(v => {
+        const g = gr[v.kind];
+        if(g && NAT.grabOk?.[v.kind]){ v.audio = `voz/${v.kind}.${grabExt(g.mime)}`; v.texto = rv.grabDetalles !== false ? vozEstilo(v.det || "", rv) : ""; }
+        else v.texto = vozEstilo(v.texto, rv);
+        delete v.kind; delete v.det; Object.assign(v, vp);
+      });
     }
     const sig = JSON.stringify(list.map(n => [n.id, +n.schedule.at, n.body, n.channelId])) + JSON.stringify(voz);
     if(sig !== NAT.sig){
