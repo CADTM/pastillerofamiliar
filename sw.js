@@ -1,7 +1,7 @@
 // Pastillero: guarda SOLO la app para que funcione sin internet.
 // Los datos de cada persona viven en su teléfono (localStorage) y nunca pasan por aquí.
 // Siempre intenta bajar la versión más nueva primero; si no hay internet, usa la guardada.
-const CACHE = "pastillero-app-v3";
+const CACHE = "pastillero-app-v4";
 const FILES = ["./", "./index.html", "./manifest.webmanifest", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
