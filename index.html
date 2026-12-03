@@ -1274,7 +1274,7 @@ async function syncRemote(){
   }catch{}
 }
 document.addEventListener("visibilitychange", () => { if(!document.hidden) syncRemote(); });
-const APP_VER = "2 dic 2026 (b)";
+const APP_VER = "2 dic 2026 (c)";
 document.documentElement.setAttribute("lang", "es");
 document.querySelectorAll(".appver").forEach(e => e.textContent = "versión " + APP_VER);
 if(!window.claude){
@@ -1555,6 +1555,65 @@ Tu respuesta se va a leer en voz alta, así que escribe como se habla: de 1 a 4 
 Usa SOLO los datos del pastillero que vienen abajo. Si algo no está en los datos, dilo con sencillez y sugiere anotarlo en el pastillero o preguntarle al médico. No inventes, no cambies dosis ni horarios y no recomiendes medicamentos nuevos. Cuando digas qué pastilla toca, menciona cómo se ve para que la reconozcan.
 Si la pregunta habla de síntomas fuertes o una emergencia (dolor en el pecho, falta de aire, desmayo, confusión, presión muy alta, caída), di primero que llame al 911 o vaya a urgencias de inmediato. Para dudas médicas, recomienda consultar${med ? " al " + med : " a su médico"}.`;
 }
+/* ---------- IA externa (Muse de Meta, Gemini, ChatGPT, Claude, OpenRouter u otra) ----------
+   La clave vive SOLO en este teléfono (localStorage "pf-ia"); no va en el respaldo ni en GitHub. */
+const IA_PROV = {
+  muse:       { n: "Muse Spark (Meta / Facebook)", url: "https://api.meta.ai/v1", model: "muse-spark-1.1", key: "https://developer.meta.com/ai/", fmt: "openai", auto: /^muse-spark/ },
+  gemini:     { n: "Gemini (Google)", url: "https://generativelanguage.googleapis.com/v1beta/openai", model: "gemini-2.5-flash", key: "https://aistudio.google.com/app/apikey", fmt: "openai" },
+  openai:     { n: "ChatGPT (OpenAI)", url: "https://api.openai.com/v1", model: "gpt-4.1-mini", key: "https://platform.openai.com/api-keys", fmt: "openai" },
+  claude:     { n: "Claude (Anthropic)", url: "https://api.anthropic.com/v1", model: "claude-haiku-5-5", key: "https://console.anthropic.com/settings/keys", fmt: "anthropic" },
+  openrouter: { n: "OpenRouter (muchas IAs con una clave)", url: "https://openrouter.ai/api/v1", model: "meta/muse-spark-1.3", key: "https://openrouter.ai/settings/keys", fmt: "openai" },
+  otra:       { n: "Otra (compatible con OpenAI)", url: "", model: "", key: "", fmt: "openai" }
+};
+const iaCfg = () => { const c = ls.get("pf-ia", null) || {}; const P = IA_PROV[c.prov]; return P ? { ...c, url: c.url || P.url, model: c.model || P.model, P } : { prov: "", P: null }; };
+try { const gk = localStorage.getItem("gemini_api_key_protegida"); if(gk && !localStorage.getItem("pf-ia")) localStorage.setItem("pf-ia", JSON.stringify({ prov: "gemini", key: gk, model: "", url: "" })); } catch {}
+const iaOn = () => { const c = iaCfg(); return !!(c.P && c.key && c.url && c.model) && !window.claude; };
+async function iaChat(system, msgs, { signal, max = 700, cfgOverride } = {}){
+  const c = cfgOverride || iaCfg(); if(!c.P || !c.key) throw new Error("Sin clave de IA");
+  const base = String(c.url).replace(/\/+$/, ""), ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 30000);
+  if(signal) signal.addEventListener("abort", () => ctl.abort());
+  try {
+    let r, d;
+    if(c.P.fmt === "anthropic"){
+      r = await fetch(base + "/messages", { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json", "x-api-key": c.key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+        body: JSON.stringify({ model: c.model, max_tokens: max, system, messages: msgs }) });
+      d = await r.json().catch(() => ({}));
+      if(!r.ok) throw new Error(d?.error?.message || "HTTP " + r.status);
+      return (d.content || []).filter(b => b.type === "text").map(b => b.text).join("").trim();
+    }
+    const body = { model: c.model, messages: [{ role: "system", content: system }, ...msgs] };
+    if(c.prov === "openai") body.max_completion_tokens = max * 3; else body.max_tokens = max * 3;   // algunas IAs "piensan" antes de contestar
+    if(c.prov === "muse") body.reasoning_effort = "low";
+    const h = { "content-type": "application/json", "authorization": "Bearer " + c.key };
+    if(c.prov === "openrouter"){ h["HTTP-Referer"] = "https://pastillerofamiliar.cybercadtm.com"; h["X-Title"] = "Pastillero Familiar"; }
+    r = await fetch(base + "/chat/completions", { method: "POST", signal: ctl.signal, headers: h, body: JSON.stringify(body) });
+    d = await r.json().catch(() => ({}));
+    if(!r.ok) throw new Error(d?.error?.message || d?.message || "HTTP " + r.status);
+    const m = d.choices?.[0]?.message?.content;
+    return (Array.isArray(m) ? m.map(x => x.text || "").join("") : String(m || "")).replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  } finally { clearTimeout(tm); }
+}
+/* Busca el modelo Muse más nuevo de la cuenta (la lista viene del más nuevo al más viejo) */
+async function iaAutoModel(c){
+  if(!c.P?.auto) return c.model;
+  try { const r = await fetch(String(c.url).replace(/\/+$/, "") + "/models", { headers: { authorization: "Bearer " + c.key } }); const d = await r.json(); const m = (d.data || []).map(x => x.id).find(id => c.P.auto.test(id) && !/contributor/.test(id)); return m || c.model; }
+  catch { return c.model; }
+}
+const iaLimpia = t => String(t || "").replace(/[*#_`>]+/g, "").replace(/^\s*[-•]\s+/gm, "").replace(/\s+/g, " ").trim();
+function iaGuardar(d){
+  const prov = d.iaProv || "", old = ls.get("pf-ia", null) || {};
+  if(!prov){ if(old.prov) ls.set("pf-ia", { ...old, prov: "" }); return; }
+  const key = String(d.iaKey || "").trim() || (old.prov === prov ? old.key : "") || (prov === "gemini" ? (localStorage.getItem("gemini_api_key_protegida") || "") : "");
+  ls.set("pf-ia", { prov, key, model: String(d.iaModel || "").trim(), url: prov === "otra" ? String(d.iaUrl || "").trim() : "" });
+  if(!key) toast("Falta pegar la clave de la IA");
+}
+function rulesSimple(){
+  const p = pacOf(SM.pid) || {}, med = sMedico();
+  return `Eres ${asName()}, el doctor de cabecera que vive en el Pastillero de ${firstName(SM.pid) || "la paciente"}, una señora de ${p.nacimiento ? edadDe(p.nacimiento) + " años" : "edad mayor"}. Le hablas directo a ella, de usted, con cariño, frases cortas y palabras sencillas, como un doctor mexicano amable.
+Tu respuesta se lee en voz alta: de 1 a 3 oraciones, sin listas, sin emojis, sin asteriscos. Di las horas como se dicen ("a las 9 de la noche").
+Usa SOLO los datos del pastillero de abajo. Nunca cambies dosis ni horarios, no recomiendes medicamentos nuevos y no digas que deje una pastilla. Si no sabes algo, dile que le pregunte a su familia o ${med ? "al " + med : "a su médico"}.
+Si menciona dolor de pecho, falta de aire, desmayo, confusión, una caída o algo fuerte, dile primero que toque el botón rojo del 911 o el de "Necesito ayuda".`;
+}
 const sMedico = () => { const id = focusIds()[0]; return id ? (pacOf(id)?.medico||"").replace(/\s*\(.*\)/,"") : ""; };
 
 /* Voz */
@@ -1631,6 +1690,15 @@ async function ask(q){
       if(e?.code === "cancelled") return;
       if(OFF_CODES.includes(e?.code)) sampleFn = null;
     }
+  }
+  if(iaOn()){
+    const ctl = AS.ctl = new AbortController();
+    setState("thinking"); setBubble("Déjame revisar el pastillero…", true); setActs([]);
+    try {
+      const text = iaLimpia(await iaChat(rules() + "\n\nDATOS DEL PASTILLERO\n" + ctxText(), [...AS.hist.slice(-8), { role: "user", content: q }], { signal: ctl.signal }));
+      if(AS.ctl !== ctl) return;
+      if(text){ AS.hist.push({ role:"user", content:q }, { role:"assistant", content:text }); respond(text); return; }
+    } catch(e) { if(AS.ctl !== ctl || e?.name === "AbortError" && ctl.signal.aborted) { if(AS.ctl !== ctl) return; } }
   }
   AS.hist.push({ role:"user", content:q }, { role:"assistant", content:loc.text });
   respond(loc.text);
@@ -1716,6 +1784,18 @@ function openCfg(){
         <div class="field"><label for="f-animoHora">Hora de la pregunta</label><input type="time" id="f-animoHora" name="animoHora" value="${esc(rc.animoHora)}"></div>
         <div class="field"><label for="f-recDias">Avisar que se acaba la receta</label><select id="f-recDias" name="recDias">${[3,5,7,10,14].map(v => `<option value="${v}" ${Number(rc.recetaDias)===v?"selected":""}>${v} días antes</option>`).join("")}</select></div>
       </div></div>
+    <div class="field full"><label>Inteligencia artificial del doctor</label>
+      <div class="pillbox" style="display:grid;gap:10px">
+        <p class="hint" style="margin:0">Con una IA el doctor entiende preguntas libres y contesta con más naturalidad. La clave se guarda solo en este teléfono (no va en el respaldo ni en GitHub). La IA recibe los datos del pastillero para poder contestar.</p>
+        <div class="fgrid">
+          <div class="field"><label for="f-iaProv">IA</label><select id="f-iaProv" name="iaProv"><option value="">Sin IA (respuestas del pastillero)</option>${Object.entries(IA_PROV).map(([k, P]) => `<option value="${k}" ${iaCfg().prov===k?"selected":""}>${esc(P.n)}</option>`).join("")}</select></div>
+          <div class="field"><label for="f-iaKey">Clave (API key)</label><input type="password" id="f-iaKey" name="iaKey" autocomplete="off" placeholder="${iaCfg().key ? "•••••• guardada (déjalo vacío para conservarla)" : "Pega tu clave"}"></div>
+          <div class="field"><label for="f-iaModel">Modelo</label><input id="f-iaModel" name="iaModel" value="${esc(ls.get("pf-ia", null)?.model || "")}" placeholder="${esc(iaCfg().P?.model || "")}"></div>
+          <div class="field" id="iaUrlBox" ${iaCfg().prov === "otra" ? "" : "hidden"}><label for="f-iaUrl">Dirección de la API</label><input id="f-iaUrl" name="iaUrl" value="${esc(ls.get("pf-ia", null)?.url || "")}" placeholder="https://…/v1"></div>
+        </div>
+        <div class="row" style="gap:10px"><button type="button" class="btn small ghost" id="iaTest">Probar IA</button><a id="iaKeyLink" class="hint" target="_blank" rel="noopener" href="${esc(iaCfg().P?.key || "#")}" ${iaCfg().P?.key ? "" : "hidden"}>Sacar mi clave →</a></div>
+        <span class="hint" id="iaOut" style="white-space:pre-wrap"></span>
+      </div></div>
     <div class="row"><button type="button" class="btn ghost" id="vozTest">Probar voz</button>${tts ? "" : `<span class="hint">Este navegador no tiene voz; el asistente responderá solo por escrito.</span>`}</div>`,
     async d => {
       voiceURI = d.voz || ""; voiceRate = Number(d.vel) || 1; voiceOn = d.vozon === "1";
@@ -1731,6 +1811,7 @@ function openCfg(){
         voz: d.vozOn !== "0", animo: d.animoOn === "1", animoHora: /^\d{2}:\d{2}$/.test(d.animoHora||"") ? d.animoHora : "10:00" };
       if(JSON.stringify(rec) !== JSON.stringify(recCfg())) await put("config", "recordatorios", rec);
       if(d.famActivo === "1" && topic.length < 12) toast("El tema debe tener al menos 12 letras o números");
+      iaGuardar(d);
       NAT.sig = ""; queueNative(true); famQueue();
       AS.lastFace = null; SM.lastMini = null; updateAvatar(); renderSimple(); toast("Asistente actualizado");
     }, null);
@@ -1756,6 +1837,19 @@ function openCfg(){
     $("#famTestOut").textContent = "Enviando…";
     try { const r = await fetch(NTFY + "/", { method: "POST", body: JSON.stringify({ topic, title: "Prueba del pastillero", message: "Si ves esto, los avisos de la familia funcionan.", tags: ["pill"], priority: 3 }) }); $("#famTestOut").textContent = r.ok ? "Enviado. Revisa la app ntfy en tu teléfono." : "No se pudo enviar (" + r.status + ")."; }
     catch { $("#famTestOut").textContent = "Sin conexión a internet."; }
+  };
+  const iaForm = () => { const prov = $("#f-iaProv").value, P = IA_PROV[prov], old = ls.get("pf-ia", null) || {};
+    return { prov, P, key: $("#f-iaKey").value.trim() || (old.prov === prov ? old.key : "") || "", model: $("#f-iaModel").value.trim() || P?.model || "", url: $("#f-iaUrl").value.trim() || P?.url || "" }; };
+  $("#f-iaProv").onchange = () => { const P = IA_PROV[$("#f-iaProv").value]; $("#iaUrlBox").hidden = $("#f-iaProv").value !== "otra"; $("#f-iaModel").value = ""; $("#f-iaModel").placeholder = P?.model || ""; const a = $("#iaKeyLink"); a.hidden = !P?.key; a.href = P?.key || "#"; $("#iaOut").textContent = ""; };
+  $("#iaTest").onclick = async () => {
+    const c = iaForm(); if(!c.P) return $("#iaOut").textContent = "Escoge una IA.";
+    if(!c.key) return $("#iaOut").textContent = "Pega tu clave primero.";
+    if(window.claude) return $("#iaOut").textContent = "La prueba funciona en el teléfono o en tu página de GitHub, no aquí.";
+    $("#iaOut").textContent = "Probando…";
+    try { if(!$("#f-iaModel").value.trim()) { c.model = await iaAutoModel(c); if(c.P.auto) $("#f-iaModel").value = c.model; }
+      const t = await iaChat("Contesta en español, en una sola oración corta.", [{ role: "user", content: "Saluda a una señora y dile que ya estás listo para ayudarle con sus pastillas." }], { max: 120, cfgOverride: c });
+      $("#iaOut").textContent = "✅ Funciona (" + c.model + "): " + iaLimpia(t); speak(iaLimpia(t)); }
+    catch(e) { $("#iaOut").textContent = "❌ No funcionó: " + (e?.name === "TypeError" ? "el servidor de esa IA no deja conectarse directo desde el navegador o no hay internet. Prueba OpenRouter, o dímelo y te armo un intermediario." : String(e?.message || e)); }
   };
   $("#vozTest").onclick = () => {
     const prev = [voiceURI, voiceRate, voiceOn]; voiceURI = $("#f-voz").value; voiceRate = Number($("#f-vel").value) || 1; voiceOn = true;
@@ -2602,8 +2696,18 @@ function sAnswer(q){
   }
   if(/(falta|hoy|cuales|cuantas|todas)/.test(n)){ const left = ds.filter(d => d.st !== "tomada" && d.st !== "omitida"); return sSay(left.length ? `Hoy le faltan ${left.length}: ${joinY(left.map(d => `${d.med.nombre} a ${horaH(d.t)}`))}.` : "Hoy ya se tomó todas. Muy bien."); }
   if(/(llam|habl).*(hij|famil)|emergencia/.test(n)) return sSay("Abajo tiene los botones para llamar a su familia y para emergencias. Si es una emergencia, toque el botón rojo del 911.");
-  if(/(toca|tomar|pastilla|medicina|ahora|siguiente|ahorita)/.test(n)) return sSay(sNowText());
+  if(/(toca|tomar|pastilla|medicina|ahora|siguiente|ahorita)/.test(n) && !iaOn()) return sSay(sNowText());
+  if(iaOn()) return sAskIA(q);
   sSay(localAnswer(q).text);
+}
+async function sAskIA(q){
+  setState("thinking"); $("#sBubble").textContent = "Déjeme pensar…";
+  try {
+    const t = iaLimpia(await iaChat(rulesSimple() + "\n\nDATOS DEL PASTILLERO\n" + ctxText(), [...(SM.hist || []).slice(-6), { role: "user", content: q }], { max: 400 }));
+    if(t){ SM.hist = [...(SM.hist || []), { role: "user", content: q }, { role: "assistant", content: t }].slice(-10); setState("idle"); return sSay(t); }
+  } catch {}
+  setState("idle");
+  const n = norm(q); sSay(/(toca|tomar|pastilla|medicina|ahora|siguiente|ahorita)/.test(n) ? sNowText() : localAnswer(q).text);
 }
 
 /* ---------- Resumen en PDF para el médico ---------- */
@@ -2883,10 +2987,11 @@ boot();
   const vozBtn = document.getElementById('voz-google-btn');
   
   // --- Protección: guarda en localStorage, no en el HTML ---
-  function getKey(){ try{ return localStorage.getItem('gemini_api_key_protegida') || localStorage.getItem('gemini_api_key') || ''; }catch(e){ return ''; } }
+  function getKey(){ try{ if(typeof iaOn === 'function' && iaOn()) return 'ia'; return localStorage.getItem('gemini_api_key_protegida') || localStorage.getItem('gemini_api_key') || ''; }catch(e){ return ''; } }
   function setKey(k){ try{ localStorage.setItem('gemini_api_key_protegida', k); localStorage.removeItem('gemini_api_key'); }catch(e){} }
   
   function abrirSetup(){
+    if(typeof openCfg === 'function' && !(window.SM && SM.on)){ openCfg(); setTimeout(()=>{ const el = document.getElementById('f-iaProv'); if(el) el.scrollIntoView({block:'center'}); }, 150); return; }
     const actual = getKey();
     keyInput.value = actual;
     keyInput.placeholder = actual ? '•••••••• (key guardada)' : 'Pega tu key AQ.Ab8...';
@@ -2969,6 +3074,7 @@ boot();
       };
       // Atajo: si preguntas con voz y hay key, usa Gemini auto
       window.VOZ_GOOGLE.preguntarConVoz = async function(pregunta){
+        if(typeof iaOn === 'function' && iaOn()){ try{ const t = iaLimpia(await iaChat(rules() + "\n\nDATOS DEL PASTILLERO\n" + ctxText(), [{ role: 'user', content: pregunta }])); window.VOZ_GOOGLE.hablar(t, true); return t; }catch(e){} }
         const k = getKey();
         if(k) return window.VOZ_GOOGLE.hablarGemini(pregunta, k);
         else window.VOZ_GOOGLE.hablar('Activa Gemini manteniendo presionado el botón de voz.');
@@ -2981,7 +3087,7 @@ boot();
     setTimeout(()=>{
       if(!getKey()){
         const mini = document.getElementById('voz-google-mini');
-        if(mini){ mini.textContent='Mantén 🔊 2s para poner key Gemini'; mini.classList.add('show'); setTimeout(()=>mini.classList.remove('show'),4000); }
+        if(mini){ mini.textContent='Mantén 🔊 2s para conectar una IA'; mini.classList.add('show'); setTimeout(()=>mini.classList.remove('show'),4000); }
       }
     },2000);
   });
