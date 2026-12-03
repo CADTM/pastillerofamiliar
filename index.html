@@ -423,6 +423,41 @@ h1,h2,h3,.name,.s-med h3,.alert strong,.card h3,.cita h3,.dose .name{overflow-wr
   .row.spread{flex-direction:column;align-items:stretch}
 }
 
+/* ===== Secciones (2 dic): tarjetas que no se aplastan ===== */
+/* Tomas de hoy: la información arriba, ocupando todo el ancho; estado y botones abajo */
+.dose{grid-template-columns:6px minmax(0,1fr);row-gap:10px;padding:12px 14px 12px 0}
+.dose .bar{grid-row:1/3;border-radius:0 4px 4px 0}
+.dose .acts{grid-column:2;justify-content:flex-start;align-items:center}
+.dose .acts .btn{min-height:42px;padding-left:16px;padding-right:16px}
+.dose .acts .tag{margin-right:auto}
+.dose .name{font-size:1.08rem;line-height:1.25}
+.dose .meta{line-height:1.4;margin-top:2px}
+.dose .medname{align-items:flex-start}
+.dose .medname .pill-ico{flex:0 0 auto;margin-top:2px}
+@media (min-width:760px){
+  .dose{grid-template-columns:6px minmax(0,1fr) auto}
+  .dose .bar{grid-row:auto}
+  .dose .acts{grid-column:auto;justify-content:flex-end}
+  .dose .acts .tag{margin-right:0}
+}
+@media (max-width:560px){
+  .slot{grid-template-columns:minmax(0,1fr)}
+  .slot .hr{place-items:center start;padding:8px 14px;border-right:0;border-bottom:1px solid var(--line);font-size:1.2rem}
+}
+/* Citas: en el celular la fecha va arriba como etiqueta */
+@media (max-width:560px){
+  .cita{grid-template-columns:minmax(0,1fr);gap:10px}
+  .cita .cal{display:flex;gap:8px;align-items:baseline;justify-content:flex-start;padding:6px 12px;width:max-content;max-width:100%}
+  .cita .cal b{display:inline;font-size:1.25rem}
+  .cita .acts{grid-column:1}
+}
+/* Medicamentos: la barra de existencia dentro de la tarjeta */
+.mstock{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}
+/* Registro: lista de tomas sin marcar */
+.missed{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:4px}
+.missed li{display:flex;gap:10px;align-items:baseline;padding:6px 10px;background:var(--sunk);border-radius:10px}
+.missed .mono{flex:0 0 auto;font-size:.9rem;color:var(--muted)}
+
 </style>
 
 <header class="top">
@@ -976,7 +1011,7 @@ function renderMeds(){
       <dt>Periodo</dt><dd>${m.inicio?fmtFecha(m.inicio):"—"} → ${m.fin?fmtFecha(m.fin):"indefinido"}</dd>
       ${m.indicaciones?`<dt>Indicación</dt><dd>${esc(m.indicaciones)}</dd>`:""}
       ${m.recetadoPor?`<dt>Recetó</dt><dd>${esc(m.recetadoPor)}</dd>`:""}</dl>
-    ${m.existencia!==""&&m.existencia!=null?stockBar(m):""}
+    ${m.existencia!==""&&m.existencia!=null?`<div class="mstock"><div class="lbl" style="margin-bottom:6px">Existencia</div>${stockBar(m)}</div>`:""}
   </div>`).join("");
   document.querySelectorAll("[data-edit-med]").forEach(b => b.onclick = () => openMed(b.dataset.editMed));
   document.querySelectorAll("[data-surtir]").forEach(b => b.onclick = () => openSurtido(b.dataset.surtir));
@@ -1239,7 +1274,7 @@ async function syncRemote(){
   }catch{}
 }
 document.addEventListener("visibilitychange", () => { if(!document.hidden) syncRemote(); });
-const APP_VER = "2 dic 2026";
+const APP_VER = "2 dic 2026 (b)";
 document.documentElement.setAttribute("lang", "es");
 document.querySelectorAll(".appver").forEach(e => e.textContent = "versión " + APP_VER);
 if(!window.claude){
@@ -1676,6 +1711,7 @@ function openCfg(){
       <div class="fgrid">
         <div class="field"><label for="f-bpOn">Recordar tomarse la presión</label><select id="f-bpOn" name="bpOn"><option value="1" ${rc.presion?"selected":""}>Sí, diario</option><option value="0" ${rc.presion?"":"selected"}>No</option></select></div>
         <div class="field"><label for="f-bpHora">Hora de la presión</label><input type="time" id="f-bpHora" name="bpHora" value="${esc(rc.presionHora)}"></div>
+        <div class="field"><label for="f-vozOn">Aviso de pastilla en el teléfono (app)</label><select id="f-vozOn" name="vozOn"><option value="1" ${rc.voz?"selected":""}>Dice su nombre y la pastilla en voz alta</option><option value="0" ${rc.voz?"":"selected"}>Solo tono</option></select></div>
         <div class="field"><label for="f-animoOn">Preguntar cada día cómo se siente</label><select id="f-animoOn" name="animoOn"><option value="1" ${rc.animo?"selected":""}>Sí</option><option value="0" ${rc.animo?"":"selected"}>No</option></select></div>
         <div class="field"><label for="f-animoHora">Hora de la pregunta</label><input type="time" id="f-animoHora" name="animoHora" value="${esc(rc.animoHora)}"></div>
         <div class="field"><label for="f-recDias">Avisar que se acaba la receta</label><select id="f-recDias" name="recDias">${[3,5,7,10,14].map(v => `<option value="${v}" ${Number(rc.recetaDias)===v?"selected":""}>${v} días antes</option>`).join("")}</select></div>
@@ -1692,7 +1728,7 @@ function openCfg(){
       const fam = { activo: d.famActivo === "1" && topic.length >= 12, topic, minutos: Number(d.famMin) || 45, avisarTomas: d.famTomas !== "0" };
       if(JSON.stringify(fam) !== JSON.stringify(famCfg())) await put("config", "familia", fam);
       const rec = { presion: d.bpOn === "1", presionHora: /^\d{2}:\d{2}$/.test(d.bpHora||"") ? d.bpHora : "09:00", recetaDias: Number(d.recDias) || 7,
-        animo: d.animoOn === "1", animoHora: /^\d{2}:\d{2}$/.test(d.animoHora||"") ? d.animoHora : "10:00" };
+        voz: d.vozOn !== "0", animo: d.animoOn === "1", animoHora: /^\d{2}:\d{2}$/.test(d.animoHora||"") ? d.animoHora : "10:00" };
       if(JSON.stringify(rec) !== JSON.stringify(recCfg())) await put("config", "recordatorios", rec);
       if(d.famActivo === "1" && topic.length < 12) toast("El tema debe tener al menos 12 letras o números");
       NAT.sig = ""; queueNative(true); famQueue();
@@ -2019,7 +2055,7 @@ function renderSummary(){
       <div class="row" style="gap:10px;align-items:baseline"><span class="mono" style="font-size:2rem;font-weight:700;color:${pct(tot.tom,tot.prog) >= 90 ? "var(--ok)" : pct(tot.tom,tot.prog) >= 70 ? "var(--due)" : "var(--late)"}">${pct(tot.tom, tot.prog)}%</span><span class="muted">de las tomas marcadas como tomadas (${tot.tom} de ${tot.prog})</span></div>
       <div class="tablewrap"><table><thead><tr><th>Medicamento</th><th>Tomadas</th><th>Cumplimiento</th></tr></thead><tbody>${[...w.per.entries()].map(([n, e]) => `<tr><td>${esc(n)}</td><td class="num">${e.tom} / ${e.prog}${e.omit ? ` <span class="hint">(${e.omit} omitidas)</span>` : ""}</td><td><div class="stock ${pct(e.tom,e.prog) < 80 ? "low" : ""}" style="width:120px;display:inline-block;vertical-align:middle"><i style="width:${pct(e.tom, e.prog)}%"></i></div> <span class="mono">${pct(e.tom, e.prog)}%</span></td></tr>`).join("") || `<tr><td colspan="3" class="muted">Sin tomas programadas en estos días.</td></tr>`}</tbody></table></div>
       <div class="grid2"><div><div class="lbl">Presión arterial</div>${w.bp.length ? `<p style="margin:4px 0 0">${w.bp.length} lecturas · promedio <b class="mono">${avg("s")}/${avg("d")}</b> · más alta <span class="mono">${max.s}/${max.d}</span> · más baja <span class="mono">${min.s}/${min.d}</span>${hi ? ` · <span style="color:var(--late);font-weight:700">${hi} en 140/90 o más</span>` : ""}</p>` : `<p class="muted" style="margin:4px 0 0">Sin lecturas esta semana.</p>`}</div>
-      <div><div class="lbl">Tomas sin marcar u omitidas</div><p style="margin:4px 0 0">${w.missed.length ? w.missed.slice(-6).map(m => `${fCorta(m.day)} ${hm(m.t)} ${esc(m.n)}`).join(" · ") + (w.missed.length > 6 ? ` <span class="hint">y ${w.missed.length - 6} más</span>` : "") : "Ninguna."}</p></div></div>
+      <div><div class="lbl">Tomas sin marcar u omitidas</div>${w.missed.length ? `<ul class="missed">${w.missed.slice(-6).reverse().map(m => `<li><span class="mono">${fCorta(m.day)} ${hm(m.t)}</span><span>${esc(m.n)}</span></li>`).join("")}</ul>` + (w.missed.length > 6 ? `<p class="hint" style="margin:4px 0 0">y ${w.missed.length - 6} más</p>` : "") : `<p style="margin:4px 0 0">Ninguna.</p>`}</div></div>
       <p class="hint" style="margin:0">Cuenta las tomas marcadas en este dispositivo. Si tu mamá marca en su teléfono, pídele su respaldo o revisa su reporte de WhatsApp.</p></div>`;
     txt += `RESUMEN PARA EL MÉDICO\nPaciente: ${w.p.nombre}${w.p.nacimiento ? ` (${edadDe(w.p.nacimiento)} años)` : ""}\nPeriodo: ${fCorta(w.desde)} al ${fCorta(w.hasta)}\n`;
     if(w.p.padecimientos) txt += `Diagnósticos: ${w.p.padecimientos.replace(/\s*·\s*/g, "; ")}\n`;
@@ -2075,6 +2111,7 @@ async function nativeInit(){
   NAT.App = window.capacitorApp?.App || null; NAT.tts = window.capacitorTextToSpeech?.TextToSpeech || null;
   try {
     await NAT.LN.createChannel({ id: "tomas", name: "Tomas de medicamento", description: "Avisos para tomar las pastillas", importance: 5, visibility: 1, sound: "aviso.wav", vibration: true, lights: true, lightColor: "#0E7A62" });
+    await NAT.LN.createChannel({ id: "tomas_voz", name: "Tomas (aviso hablado)", description: "La app dice en voz alta el nombre de la pastilla", importance: 5, visibility: 1, sound: "silencio.wav", vibration: true, lights: true, lightColor: "#0E7A62" });
     await NAT.LN.createChannel({ id: "citas", name: "Citas médicas", description: "Recordatorios de citas", importance: 4, visibility: 1, sound: "aviso.wav", vibration: true });
     await NAT.LN.createChannel({ id: "citas_alerta", name: "Citas médicas (insistente)", description: "Avisos repetidos el día de la cita", importance: 5, visibility: 1, sound: "aviso.wav", vibration: true, lights: true, lightColor: "#2D59A3" });
     await NAT.LN.registerActionTypes({ types: [
@@ -2089,6 +2126,7 @@ async function nativeInit(){
     if(p.display !== "granted") p = await NAT.LN.requestPermissions();
     NAT.perm = p.display;
   } catch {}
+  try { NAT.Voz = natPlugin("VozAviso"); await NAT.Voz.estado(); NAT.vozOk = true; } catch { NAT.vozOk = false; }
   queueNative(true);
   checkUpdate();
   try {
@@ -2121,6 +2159,15 @@ function queueNative(now){
   if(!NAT.on || !ready) return;
   clearTimeout(NAT.t); NAT.t = setTimeout(scheduleNative, now ? 50 : 1500);
 }
+/* Lo que dice el teléfono en voz alta (corto: el teléfono tiene unos segundos para hablar) */
+function vozDosis(t){ return String(t || "").replace(/\s*·\s*/g, ", ").replace(/(\d)\s*mg\b/gi, "$1 miligramos").replace(/(\d)\s*mcg\b/gi, "$1 microgramos").replace(/(\d)\s*ml\b/gi, "$1 mililitros").replace(/\//g, " y "); }
+function vozTexto(ds, t, r){
+  const nom = firstName(ds[0].med.pacienteId) || "";
+  const cuanto = m => { const parts = String(m.dosis || "").split("·"); const c = parts.length > 1 ? parts[parts.length - 1].trim() : ""; return c ? ", " + vozDosis(c) : ""; };
+  const meds = ds.map(d => d.med.nombre.replace(/\s*\+\s*/g, " con ") + cuanto(d.med)).join(". Y ");
+  return r ? `${nom}, todavía no marca su pastilla de las ${sHora(t).replace(/\.$/, "")}. ${meds}.`
+           : `${nom}, es hora de su pastilla. ${meds}.`;
+}
 function natBody(ds){
   const many = new Set(ds.map(d => d.med.pacienteId)).size > 1 || focusIds().length > 1;
   return ds.map(d => `${many ? firstName(d.med.pacienteId) + ": " : ""}${d.med.nombre}${d.med.dosis ? " " + d.med.dosis.replace(/\s*·\s*/g, ", ") : ""}`).join(" · ");
@@ -2130,7 +2177,8 @@ async function scheduleNative(){
   if(NAT.busy){ NAT.again = true; return; }
   NAT.busy = true;
   try {
-    const now = new Date(), nowMs = now.getTime(), list = [];
+    const now = new Date(), nowMs = now.getTime(), list = [], voz = [];
+    const hablar = NAT.vozOk && recCfg().voz;
     const real = [...S.pacientes.entries()].filter(([, p]) => !p.ejemplo).map(([id]) => id);
     const pids = real.length ? real : [...S.pacientes.keys()];
     for(let k = 0; k < 14; k++){
@@ -2144,7 +2192,8 @@ async function scheduleNative(){
         const body = natBody(ds), look = ds.length === 1 ? `Es la ${aspectoH(ds[0].med)}.` : "";
         (k < 7 ? [0, 10, 20] : [0]).forEach((off, r) => {
           const when = at + off * 60000; if(when <= nowMs + 5000) return;
-          list.push({ id: natId(day, t, r), channelId: "tomas", actionTypeId: "TOMA", autoCancel: true, smallIcon: "ic_stat_pill", iconColor: "#0E7A62",
+          if(hablar && k < 7) voz.push({ id: natId(day, t, r), at: when, texto: vozTexto(ds, t, r) });
+          list.push({ id: natId(day, t, r), channelId: hablar ? "tomas_voz" : "tomas", actionTypeId: "TOMA", autoCancel: true, smallIcon: "ic_stat_pill", iconColor: "#0E7A62",
             title: r ? `Recordatorio · pastilla de las ${sHora(t)}` : `Hora de su pastilla · ${sHora(t)}`,
             body: r ? `Todavía no la marca: ${body}` : body, largeBody: `${r ? "Todavía no la marca: " : ""}${body}. ${look} Toque «Ya me la tomé» cuando se la tome.`,
             extra: { kind: "toma", day, t }, schedule: { at: new Date(when), allowWhileIdle: true } });
@@ -2187,8 +2236,9 @@ async function scheduleNative(){
         title: "¿Cómo le fue en su cita?", body: "Cuéntele al doctor o tómele foto a su receta.", extra: { kind: "seguimiento", cid }, schedule: { at: new Date(at), allowWhileIdle: true } });
     });
     widgetSync(pids);
-    const sig = JSON.stringify(list.map(n => [n.id, +n.schedule.at, n.body]));
+    const sig = JSON.stringify(list.map(n => [n.id, +n.schedule.at, n.body, n.channelId])) + JSON.stringify(voz);
     if(sig !== NAT.sig){
+      if(NAT.vozOk) try { await NAT.Voz.programar({ avisos: voz }); } catch {}
       const pend = await NAT.LN.getPending();
       const old = (pend.notifications || []).filter(n => n.id !== 999001).map(n => ({ id: n.id }));
       if(old.length) await NAT.LN.cancel({ notifications: old });
@@ -2225,9 +2275,12 @@ function renderNat(){
   box.innerHTML = `<div class="s-panel" style="gap:10px"><div class="row spread" style="gap:10px"><b style="font-size:1.15rem">${off ? "🔕 Los avisos están apagados" : "🔔 Avisos activados"}</b>${NAT.next && !off ? `<span class="hint" style="font-size:1rem">próximo: ${DIAS_L[NAT.next.getDay()]} ${sHora(NAT.next.getHours()*60 + NAT.next.getMinutes())}</span>` : ""}</div>
     ${off ? `<p style="margin:0;font-size:1.05rem">Sin permiso de notificaciones el teléfono no le puede avisar con la pantalla apagada.</p><button class="s-small" id="natPerm" type="button" style="background:var(--accent)">Activar avisos</button>` : `<p class="hint" style="margin:0;font-size:1rem">Le aviso aunque el teléfono esté en reposo. Si no la marca, le recuerdo a los 10 y 20 minutos.</p>`}
     <button class="s-small" id="natTest" type="button" style="background:var(--sunk);color:var(--ink)">Probar aviso en 1 minuto</button></div>`;
+  if(NAT.vozOk && recCfg().voz) $("#natTest").insertAdjacentHTML("beforebegin", `<p class="hint" style="margin:0;font-size:1rem">🗣️ El teléfono le dice en voz alta su nombre y qué pastilla tomar.</p>`);
   const pb = $("#natPerm"); if(pb) pb.onclick = async () => { try { const p = await NAT.LN.requestPermissions(); NAT.perm = p.display; } catch {} if(NAT.perm !== "granted") toast("Actívelos en Ajustes del teléfono › Apps › Pastillero › Notificaciones"); queueNative(true); };
   $("#natTest").onclick = async () => {
-    try { await NAT.LN.schedule({ notifications: [{ id: 999001, channelId: "tomas", smallIcon: "ic_stat_pill", iconColor: "#0E7A62", title: "Prueba del pastillero", body: "Si escucha esto, los avisos funcionan con la pantalla apagada.", schedule: { at: new Date(Date.now() + 60000), allowWhileIdle: true } }] });
+    const conVoz = NAT.vozOk && recCfg().voz, en = Date.now() + 60000;
+    try { await NAT.LN.schedule({ notifications: [{ id: 999001, channelId: conVoz ? "tomas_voz" : "tomas", smallIcon: "ic_stat_pill", iconColor: "#0E7A62", title: "Prueba del pastillero", body: "Si escucha esto, los avisos funcionan con la pantalla apagada.", schedule: { at: new Date(en), allowWhileIdle: true } }] });
+      if(conVoz) await NAT.Voz.probar({ id: 999001, at: en, texto: `${firstName(SM.pid) || ""}, esta es una prueba. Así le voy a avisar cuando sea hora de su pastilla.` });
       sSay("Listo. Apague la pantalla y espere un minuto. Le va a sonar un aviso de prueba."); }
     catch { toast("No se pudo programar la prueba"); }
   };
@@ -2237,7 +2290,7 @@ nativeInit();
 /* ---------- Avisos a la familia (ntfy.sh, sin cuentas) ---------- */
 const NTFY = "https://ntfy.sh";
 const famCfg = () => S.config.get("familia") || {};
-const recCfg = () => ({ presion: true, presionHora: "09:00", recetaDias: 7, animo: true, animoHora: "10:00", ...(S.config.get("recordatorios") || {}) });
+const recCfg = () => ({ presion: true, presionHora: "09:00", recetaDias: 7, voz: true, animo: true, animoHora: "10:00", ...(S.config.get("recordatorios") || {}) });
 const famNewTopic = () => "pastillero-" + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
 const FAM = { t: null, busy: false, again: false, taken: [], tt: null };
 const famOn = () => { const f = famCfg(); return !!(f.activo && /^[A-Za-z0-9_-]{12,64}$/.test(f.topic || "")) && !window.claude; };
