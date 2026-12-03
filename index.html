@@ -1568,6 +1568,21 @@ const IA_PROV = {
 const iaCfg = () => { const c = ls.get("pf-ia", null) || {}; const P = IA_PROV[c.prov]; return P ? { ...c, url: c.url || P.url, model: c.model || P.model, P } : { prov: "", P: null }; };
 try { const gk = localStorage.getItem("gemini_api_key_protegida"); if(gk && !localStorage.getItem("pf-ia")) localStorage.setItem("pf-ia", JSON.stringify({ prov: "gemini", key: gk, model: "", url: "" })); } catch {}
 const iaOn = () => { const c = iaCfg(); return !!(c.P && c.key && c.url && c.model) && !window.claude; };
+/* En la app de Android la petición sale por el código nativo del teléfono (sin bloqueos CORS del navegador) */
+async function iaHttp(url, method, headers, body, signal){
+  const nativo = window.Capacitor?.isNativePlatform?.() && window.capacitorExports;
+  if(nativo){
+    const H = natPlugin("CapacitorHttp");
+    const r = await Promise.race([
+      H.request({ url, method, headers, data: body, connectTimeout: 30000, readTimeout: 60000, responseType: "json" }),
+      new Promise((_, rej) => signal?.addEventListener("abort", () => rej(Object.assign(new Error("cancelado"), { name: "AbortError" }))))
+    ]);
+    let d = r.data; if(typeof d === "string"){ try { d = JSON.parse(d); } catch { d = { message: d }; } }
+    return { ok: r.status >= 200 && r.status < 300, status: r.status, data: d || {} };
+  }
+  const r = await fetch(url, { method, signal, headers, body: body ? JSON.stringify(body) : undefined });
+  return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
+}
 async function iaChat(system, msgs, { signal, max = 700, cfgOverride } = {}){
   const c = cfgOverride || iaCfg(); if(!c.P || !c.key) throw new Error("Sin clave de IA");
   const base = String(c.url).replace(/\/+$/, ""), ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 30000);
@@ -1575,10 +1590,10 @@ async function iaChat(system, msgs, { signal, max = 700, cfgOverride } = {}){
   try {
     let r, d;
     if(c.P.fmt === "anthropic"){
-      r = await fetch(base + "/messages", { method: "POST", signal: ctl.signal, headers: { "content-type": "application/json", "x-api-key": c.key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
-        body: JSON.stringify({ model: c.model, max_tokens: max, system, messages: msgs }) });
-      d = await r.json().catch(() => ({}));
-      if(!r.ok) throw new Error(d?.error?.message || "HTTP " + r.status);
+      r = await iaHttp(base + "/messages", "POST", { "content-type": "application/json", "x-api-key": c.key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+        { model: c.model, max_tokens: max, system, messages: msgs }, ctl.signal);
+      d = r.data;
+      if(!r.ok) throw new Error(iaErr(d, r.status));
       return (d.content || []).filter(b => b.type === "text").map(b => b.text).join("").trim();
     }
     const body = { model: c.model, messages: [{ role: "system", content: system }, ...msgs] };
@@ -1586,17 +1601,25 @@ async function iaChat(system, msgs, { signal, max = 700, cfgOverride } = {}){
     if(c.prov === "muse") body.reasoning_effort = "low";
     const h = { "content-type": "application/json", "authorization": "Bearer " + c.key };
     if(c.prov === "openrouter"){ h["HTTP-Referer"] = "https://pastillerofamiliar.cybercadtm.com"; h["X-Title"] = "Pastillero Familiar"; }
-    r = await fetch(base + "/chat/completions", { method: "POST", signal: ctl.signal, headers: h, body: JSON.stringify(body) });
-    d = await r.json().catch(() => ({}));
-    if(!r.ok) throw new Error(d?.error?.message || d?.message || "HTTP " + r.status);
+    r = await iaHttp(base + "/chat/completions", "POST", h, body, ctl.signal);
+    d = r.data;
+    if(!r.ok) throw new Error(iaErr(d, r.status));
     const m = d.choices?.[0]?.message?.content;
     return (Array.isArray(m) ? m.map(x => x.text || "").join("") : String(m || "")).replace(/<think>[\s\S]*?<\/think>/g, "").trim();
   } finally { clearTimeout(tm); }
 }
 /* Busca el modelo Muse más nuevo de la cuenta (la lista viene del más nuevo al más viejo) */
+function iaErr(d, st){
+  const m = d?.error?.message || d?.message || "";
+  if(st === 401 || st === 403) return "la clave no es válida o no tiene permiso (" + st + ")." + (m ? " " + m : "");
+  if(st === 402 || /credit|billing|quota|saldo/i.test(m)) return "la cuenta no tiene saldo o créditos. " + m;
+  if(st === 404) return "no existe ese modelo o dirección (404). " + m;
+  if(st === 429) return "demasiadas preguntas seguidas; espere un minuto (429).";
+  return (m || "error " + st);
+}
 async function iaAutoModel(c){
   if(!c.P?.auto) return c.model;
-  try { const r = await fetch(String(c.url).replace(/\/+$/, "") + "/models", { headers: { authorization: "Bearer " + c.key } }); const d = await r.json(); const m = (d.data || []).map(x => x.id).find(id => c.P.auto.test(id) && !/contributor/.test(id)); return m || c.model; }
+  try { const r = await iaHttp(String(c.url).replace(/\/+$/, "") + "/models", "GET", { authorization: "Bearer " + c.key }); const d = r.data; const m = (d.data || []).map(x => x.id).find(id => c.P.auto.test(id) && !/contributor/.test(id)); return m || c.model; }
   catch { return c.model; }
 }
 const iaLimpia = t => String(t || "").replace(/[*#_`>]+/g, "").replace(/^\s*[-•]\s+/gm, "").replace(/\s+/g, " ").trim();
@@ -1849,7 +1872,7 @@ function openCfg(){
     try { if(!$("#f-iaModel").value.trim()) { c.model = await iaAutoModel(c); if(c.P.auto) $("#f-iaModel").value = c.model; }
       const t = await iaChat("Contesta en español, en una sola oración corta.", [{ role: "user", content: "Saluda a una señora y dile que ya estás listo para ayudarle con sus pastillas." }], { max: 120, cfgOverride: c });
       $("#iaOut").textContent = "✅ Funciona (" + c.model + "): " + iaLimpia(t); speak(iaLimpia(t)); }
-    catch(e) { $("#iaOut").textContent = "❌ No funcionó: " + (e?.name === "TypeError" ? "el servidor de esa IA no deja conectarse directo desde el navegador o no hay internet. Prueba OpenRouter, o dímelo y te armo un intermediario." : String(e?.message || e)); }
+    catch(e) { $("#iaOut").textContent = "❌ No funcionó: " + (e?.name === "TypeError" ? (window.Capacitor?.isNativePlatform?.() ? "sin internet." : "desde la página web esa IA no deja conectarse (o no hay internet). En la app de Android sí funciona; en la web usa OpenRouter.") : String(e?.message || e)); }
   };
   $("#vozTest").onclick = () => {
     const prev = [voiceURI, voiceRate, voiceOn]; voiceURI = $("#f-voz").value; voiceRate = Number($("#f-vel").value) || 1; voiceOn = true;
