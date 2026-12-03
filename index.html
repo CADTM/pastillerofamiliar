@@ -1274,7 +1274,7 @@ async function syncRemote(){
   }catch{}
 }
 document.addEventListener("visibilitychange", () => { if(!document.hidden) syncRemote(); });
-const APP_VER = "2 dic 2026 (c)";
+const APP_VER = "2 dic 2026 (d)";
 document.documentElement.setAttribute("lang", "es");
 document.querySelectorAll(".appver").forEach(e => e.textContent = "versión " + APP_VER);
 if(!window.claude){
@@ -1802,7 +1802,20 @@ function openCfg(){
       <div class="fgrid">
         <div class="field"><label for="f-bpOn">Recordar tomarse la presión</label><select id="f-bpOn" name="bpOn"><option value="1" ${rc.presion?"selected":""}>Sí, diario</option><option value="0" ${rc.presion?"":"selected"}>No</option></select></div>
         <div class="field"><label for="f-bpHora">Hora de la presión</label><input type="time" id="f-bpHora" name="bpHora" value="${esc(rc.presionHora)}"></div>
-        <div class="field"><label for="f-vozOn">Aviso de pastilla en el teléfono (app)</label><select id="f-vozOn" name="vozOn"><option value="1" ${rc.voz?"selected":""}>Dice su nombre y la pastilla en voz alta</option><option value="0" ${rc.voz?"":"selected"}>Solo tono</option></select></div>
+        <div class="field full"><label>Avisos hablados en el teléfono de ella (app)</label>
+          <div class="pillbox" style="display:grid;gap:10px">
+            <p class="hint" style="margin:0">En lugar del tono, el teléfono le dice en voz alta su nombre y qué hacer. Funciona aunque la pantalla esté apagada.</p>
+            <div class="fgrid">
+              <div class="field"><label for="f-vozOn">💊 Pastillas</label><select id="f-vozOn" name="vozOn"><option value="1" ${rc.voz?"selected":""}>Hablado</option><option value="0" ${rc.voz?"":"selected"}>Solo tono</option></select></div>
+              <div class="field"><label for="f-vozCitas">📅 Citas y recetas</label><select id="f-vozCitas" name="vozCitas"><option value="1" ${rc.vozCitas?"selected":""}>Hablado</option><option value="0" ${rc.vozCitas?"":"selected"}>Solo tono</option></select></div>
+              <div class="field"><label for="f-vozPresion">❤️ Presión</label><select id="f-vozPresion" name="vozPresion"><option value="1" ${rc.vozPresion?"selected":""}>Hablado</option><option value="0" ${rc.vozPresion?"":"selected"}>Solo tono</option></select></div>
+              <div class="field"><label for="f-vozAnimo">🙂 ¿Cómo se siente?</label><select id="f-vozAnimo" name="vozAnimo"><option value="1" ${rc.vozAnimo?"selected":""}>Hablado</option><option value="0" ${rc.vozAnimo?"":"selected"}>Solo tono</option></select></div>
+              <div class="field"><label for="f-vozEstilo">Forma de decirlo</label><select id="f-vozEstilo" name="vozEstilo"><option value="carino" ${rc.vozEstilo==="carino"?"selected":""}>Cariñosa: pastillita, citita, presioncita</option><option value="normal" ${rc.vozEstilo==="normal"?"selected":""}>Normal: pastilla, cita, presión</option></select></div>
+              <div class="field"><label for="f-vozTono">Tono de la voz</label><select id="f-vozTono" name="vozTono"><option value="normal" ${rc.vozTono==="normal"?"selected":""}>Normal</option><option value="aguda" ${rc.vozTono==="aguda"?"selected":""}>Más aguda</option><option value="grave" ${rc.vozTono==="grave"?"selected":""}>Más grave</option></select></div>
+              <div class="field"><label for="f-vozVel">Velocidad</label><select id="f-vozVel" name="vozVel"><option value="normal" ${rc.vozVel==="normal"?"selected":""}>Normal</option><option value="lenta" ${rc.vozVel==="lenta"?"selected":""}>Más despacio</option></select></div>
+            </div>
+            <div class="row" style="gap:8px">${["toma","cita","presion","animo"].map(k => `<button type="button" class="btn small ghost" data-voz-ej="${k}">▶ ${({toma:"Pastilla",cita:"Cita",presion:"Presión",animo:"Ánimo"})[k]}</button>`).join("")}</div>
+          </div></div>
         <div class="field"><label for="f-animoOn">Preguntar cada día cómo se siente</label><select id="f-animoOn" name="animoOn"><option value="1" ${rc.animo?"selected":""}>Sí</option><option value="0" ${rc.animo?"":"selected"}>No</option></select></div>
         <div class="field"><label for="f-animoHora">Hora de la pregunta</label><input type="time" id="f-animoHora" name="animoHora" value="${esc(rc.animoHora)}"></div>
         <div class="field"><label for="f-recDias">Avisar que se acaba la receta</label><select id="f-recDias" name="recDias">${[3,5,7,10,14].map(v => `<option value="${v}" ${Number(rc.recetaDias)===v?"selected":""}>${v} días antes</option>`).join("")}</select></div>
@@ -1831,7 +1844,9 @@ function openCfg(){
       const fam = { activo: d.famActivo === "1" && topic.length >= 12, topic, minutos: Number(d.famMin) || 45, avisarTomas: d.famTomas !== "0" };
       if(JSON.stringify(fam) !== JSON.stringify(famCfg())) await put("config", "familia", fam);
       const rec = { presion: d.bpOn === "1", presionHora: /^\d{2}:\d{2}$/.test(d.bpHora||"") ? d.bpHora : "09:00", recetaDias: Number(d.recDias) || 7,
-        voz: d.vozOn !== "0", animo: d.animoOn === "1", animoHora: /^\d{2}:\d{2}$/.test(d.animoHora||"") ? d.animoHora : "10:00" };
+        voz: d.vozOn !== "0", vozCitas: d.vozCitas !== "0", vozPresion: d.vozPresion !== "0", vozAnimo: d.vozAnimo !== "0",
+        vozEstilo: d.vozEstilo === "normal" ? "normal" : "carino", vozTono: ["aguda","grave"].includes(d.vozTono) ? d.vozTono : "normal", vozVel: d.vozVel === "lenta" ? "lenta" : "normal",
+        animo: d.animoOn === "1", animoHora: /^\d{2}:\d{2}$/.test(d.animoHora||"") ? d.animoHora : "10:00" };
       if(JSON.stringify(rec) !== JSON.stringify(recCfg())) await put("config", "recordatorios", rec);
       if(d.famActivo === "1" && topic.length < 12) toast("El tema debe tener al menos 12 letras o números");
       iaGuardar(d);
@@ -1874,6 +1889,14 @@ function openCfg(){
       $("#iaOut").textContent = "✅ Funciona (" + c.model + "): " + iaLimpia(t); speak(iaLimpia(t)); }
     catch(e) { $("#iaOut").textContent = "❌ No funcionó: " + (e?.name === "TypeError" ? (window.Capacitor?.isNativePlatform?.() ? "sin internet." : "desde la página web esa IA no deja conectarse (o no hay internet). En la app de Android sí funciona; en la web usa OpenRouter.") : String(e?.message || e)); }
   };
+  document.querySelectorAll("[data-voz-ej]").forEach(b => b.onclick = async () => {
+    const rcx = { ...recCfg(), vozEstilo: $("#f-vozEstilo").value, vozTono: $("#f-vozTono").value, vozVel: $("#f-vozVel").value };
+    const pid = focusIds()[0], nom = firstName(pid) || "Oliva", m = [...S.meds.values()].find(x => x.pacienteId === pid && x.activo !== false);
+    const t = vozEstilo({ toma: `${nom}, es hora de su pastilla. ${m ? m.nombre : "Losartán"}, 1 tableta.`, cita: `${nom}, mañana tiene su cita a las 9 de la mañana. No se le olvide llevar su carnet.`,
+      presion: `${nom}, es hora de tomarse la presión. Cuando termine, anótela en el teléfono.`, animo: `${nom}, ¿cómo se siente hoy? Toque una carita en el teléfono.` }[b.dataset.vozEj], rcx);
+    if(NAT.vozOk){ try { await NAT.Voz.probar({ id: 999002, at: Date.now() + 800, texto: t, ...vozParams(rcx) }); return; } catch {} }
+    const prev = voiceRate; voiceRate = vozParams(rcx).vel / 0.9; speak(t); voiceRate = prev;
+  });
   $("#vozTest").onclick = () => {
     const prev = [voiceURI, voiceRate, voiceOn]; voiceURI = $("#f-voz").value; voiceRate = Number($("#f-vel").value) || 1; voiceOn = true;
     speak(`Hola, soy ${String($("#f-nombre").value||"").trim() || "tu asistente"}. Así voy a sonar cuando te diga qué pastilla toca.`);
@@ -1894,7 +1917,7 @@ function exitSimple(){
   SM.on = false; ls.set("pf-simple", false); stopSpeak();
   document.documentElement.classList.remove("simple-on"); $("#simple").hidden = true; render();
 }
-function sSay(text){ AS.lastText = text; $("#sBubble").textContent = text; speak(text); }
+function sSay(text){ AS.lastText = text; $("#sBubble").textContent = text; speak(vozEstilo(text)); }
 const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
 const sHora = m => `${(Math.floor(m/60)%12)||12}:${pad(m%60)} ${Math.floor(m/60)<12?"a.m.":"p.m."}`;
 function sReportText(){
@@ -2230,6 +2253,7 @@ async function nativeInit(){
     await NAT.LN.createChannel({ id: "tomas", name: "Tomas de medicamento", description: "Avisos para tomar las pastillas", importance: 5, visibility: 1, sound: "aviso.wav", vibration: true, lights: true, lightColor: "#0E7A62" });
     await NAT.LN.createChannel({ id: "tomas_voz", name: "Tomas (aviso hablado)", description: "La app dice en voz alta el nombre de la pastilla", importance: 5, visibility: 1, sound: "silencio.wav", vibration: true, lights: true, lightColor: "#0E7A62" });
     await NAT.LN.createChannel({ id: "citas", name: "Citas médicas", description: "Recordatorios de citas", importance: 4, visibility: 1, sound: "aviso.wav", vibration: true });
+    await NAT.LN.createChannel({ id: "citas_voz", name: "Citas (aviso hablado)", description: "La app dice en voz alta lo de la cita", importance: 5, visibility: 1, sound: "silencio.wav", vibration: true, lights: true, lightColor: "#2D59A3" });
     await NAT.LN.createChannel({ id: "citas_alerta", name: "Citas médicas (insistente)", description: "Avisos repetidos el día de la cita", importance: 5, visibility: 1, sound: "aviso.wav", vibration: true, lights: true, lightColor: "#2D59A3" });
     await NAT.LN.registerActionTypes({ types: [
       { id: "TOMA", actions: [{ id: "TOMADA", title: "Ya me la tomé", foreground: true }] },
@@ -2278,6 +2302,25 @@ function queueNative(now){
 }
 /* Lo que dice el teléfono en voz alta (corto: el teléfono tiene unos segundos para hablar) */
 function vozDosis(t){ return String(t || "").replace(/\s*·\s*/g, ", ").replace(/(\d)\s*mg\b/gi, "$1 miligramos").replace(/(\d)\s*mcg\b/gi, "$1 microgramos").replace(/(\d)\s*ml\b/gi, "$1 mililitros").replace(/\//g, " y "); }
+/* Forma cariñosa: pastillita, citita, presioncita */
+function vozEstilo(t, rc = recCfg()){
+  if(rc.vozEstilo === "normal") return t;
+  const dim = { pastilla: "pastillita", pastillas: "pastillitas", cita: "citita", citas: "cititas", "presión": "presioncita", medicina: "medicinita", medicinas: "medicinitas", receta: "recetita" };
+  return String(t).replace(/(?<!\p{L})(pastillas?|citas?|presión|medicinas?|receta)(?!\p{L})/giu, w => { const r = dim[w.toLowerCase()] || w; return w[0] === w[0].toUpperCase() ? r[0].toUpperCase() + r.slice(1) : r; });
+}
+const vozParams = (rc = recCfg()) => ({ tono: rc.vozTono === "aguda" ? 1.25 : rc.vozTono === "grave" ? 0.8 : 1.0, vel: rc.vozVel === "lenta" ? 0.75 : 0.9 });
+function vozOtro(n){
+  const k = n.extra?.kind, c = n.extra?.cid ? S.citas.get(n.extra.cid) : null;
+  const nom = firstName(c?.pacienteId || focusIds()[0]) || "";
+  const limpio = x => String(x || "").replace(/\p{Extended_Pictographic}|\uFE0F/gu, "").replace(/\s*·\s*/g, ", ").replace(/\s+/g, " ").trim().replace(/\.$/, "");
+  if(k === "presion") return `${nom}, es hora de tomarse la presión. Cuando termine, anótela en el teléfono.`;
+  if(k === "animo") return `${nom}, ¿cómo se siente hoy? Toque una carita en el teléfono.`;
+  if(k === "seguimiento") return `${nom}, ¿cómo le fue en su cita? Cuénteme en el teléfono.`;
+  // Corto: título y la primera frase; los detalles se leen en la notificación
+  const tt = limpio(n.title), b1 = limpio(String(n.body || "").split(/(?<=[.!?])\s/)[0]).slice(0, 110);
+  const low = x => x ? x[0].toLowerCase() + x.slice(1) : x;
+  return `${nom}, ${low(tt)}. ${b1}. Los detalles están en el teléfono.`;
+}
 function vozTexto(ds, t, r){
   const nom = firstName(ds[0].med.pacienteId) || "";
   const cuanto = m => { const parts = String(m.dosis || "").split("·"); const c = parts.length > 1 ? parts[parts.length - 1].trim() : ""; return c ? ", " + vozDosis(c) : ""; };
@@ -2353,6 +2396,12 @@ async function scheduleNative(){
         title: "¿Cómo le fue en su cita?", body: "Cuéntele al doctor o tómele foto a su receta.", extra: { kind: "seguimiento", cid }, schedule: { at: new Date(at), allowWhileIdle: true } });
     });
     widgetSync(pids);
+    if(NAT.vozOk){
+      const rv = recCfg(), on = { cita: rv.vozCitas, receta: rv.vozCitas, seguimiento: rv.vozCitas, presion: rv.vozPresion, animo: rv.vozAnimo };
+      list.forEach(n => { const k = n.extra?.kind; if(!on[k] || +n.schedule.at - nowMs > 7*86400000) return;
+        voz.push({ id: n.id, at: +n.schedule.at, texto: vozOtro(n) }); n.channelId = k === "cita" ? "citas_voz" : "tomas_voz"; });
+      const vp = vozParams(rv); voz.forEach(v => { v.texto = vozEstilo(v.texto, rv); Object.assign(v, vp); });
+    }
     const sig = JSON.stringify(list.map(n => [n.id, +n.schedule.at, n.body, n.channelId])) + JSON.stringify(voz);
     if(sig !== NAT.sig){
       if(NAT.vozOk) try { await NAT.Voz.programar({ avisos: voz }); } catch {}
@@ -2397,7 +2446,7 @@ function renderNat(){
   $("#natTest").onclick = async () => {
     const conVoz = NAT.vozOk && recCfg().voz, en = Date.now() + 60000;
     try { await NAT.LN.schedule({ notifications: [{ id: 999001, channelId: conVoz ? "tomas_voz" : "tomas", smallIcon: "ic_stat_pill", iconColor: "#0E7A62", title: "Prueba del pastillero", body: "Si escucha esto, los avisos funcionan con la pantalla apagada.", schedule: { at: new Date(en), allowWhileIdle: true } }] });
-      if(conVoz) await NAT.Voz.probar({ id: 999001, at: en, texto: `${firstName(SM.pid) || ""}, esta es una prueba. Así le voy a avisar cuando sea hora de su pastilla.` });
+      if(conVoz) await NAT.Voz.probar({ id: 999001, at: en, texto: vozEstilo(`${firstName(SM.pid) || ""}, esta es una prueba. Así le voy a avisar cuando sea hora de su pastilla.`), ...vozParams() });
       sSay("Listo. Apague la pantalla y espere un minuto. Le va a sonar un aviso de prueba."); }
     catch { toast("No se pudo programar la prueba"); }
   };
@@ -2407,7 +2456,7 @@ nativeInit();
 /* ---------- Avisos a la familia (ntfy.sh, sin cuentas) ---------- */
 const NTFY = "https://ntfy.sh";
 const famCfg = () => S.config.get("familia") || {};
-const recCfg = () => ({ presion: true, presionHora: "09:00", recetaDias: 7, voz: true, animo: true, animoHora: "10:00", ...(S.config.get("recordatorios") || {}) });
+const recCfg = () => ({ presion: true, presionHora: "09:00", recetaDias: 7, voz: true, vozCitas: true, vozPresion: true, vozAnimo: true, vozEstilo: "carino", vozTono: "normal", vozVel: "normal", animo: true, animoHora: "10:00", ...(S.config.get("recordatorios") || {}) });
 const famNewTopic = () => "pastillero-" + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
 const FAM = { t: null, busy: false, again: false, taken: [], tt: null };
 const famOn = () => { const f = famCfg(); return !!(f.activo && /^[A-Za-z0-9_-]{12,64}$/.test(f.topic || "")) && !window.claude; };
