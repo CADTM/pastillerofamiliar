@@ -423,6 +423,25 @@ h1,h2,h3,.name,.s-med h3,.alert strong,.card h3,.cita h3,.dose .name{overflow-wr
   .row.spread{flex-direction:column;align-items:stretch}
 }
 
+/* ===== Ficha médica de emergencia ===== */
+.ficha{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:grid;place-items:start center;overflow:auto;padding:12px}
+.ficha[hidden]{display:none}
+.ficha-in{background:#fff;color:#111;border-radius:22px;max-width:520px;width:100%;padding:16px 18px 20px;border:4px solid #B8392A;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.ficha-top{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#B8392A;color:#fff;margin:-16px -18px 12px;padding:10px 16px;border-radius:17px 17px 0 0;font-size:1.05rem}
+.ficha-x{background:rgba(255,255,255,.2);color:#fff;border:0;border-radius:12px;font-size:1.3rem;width:44px;height:44px;cursor:pointer}
+.ficha h2{margin:0 0 8px;font-size:1.6rem;line-height:1.15}
+.ficha dl{margin:0;display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 12px;font-size:1.08rem;line-height:1.35}
+.ficha dt{font-weight:800;color:#555}
+.ficha dd{margin:0;overflow-wrap:break-word}
+.ficha .alerg{color:#B8392A;font-weight:800}
+.ficha-qr{display:grid;place-items:center;margin:14px 0 4px;min-height:60px}
+.ficha-qr svg{width:min(240px,70vw);height:auto}
+.ficha-acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.ficha-acts>*{flex:1 1 140px;justify-content:center;text-align:center;min-height:48px;font-size:1.05rem}
+@media (max-width:460px){.ficha dl{grid-template-columns:minmax(0,1fr);gap:0}.ficha dt{margin-top:10px;font-size:.85rem;text-transform:uppercase;letter-spacing:.04em}.ficha dd{font-size:1.12rem}}
+.rx-item{border:2px solid var(--line);border-radius:14px;padding:10px;display:grid;gap:8px}
+.rx-item.dup{opacity:.75}
+.sync-st{font-size:.9rem}
 /* ===== Secciones (2 dic): tarjetas que no se aplastan ===== */
 /* Tomas de hoy: la información arriba, ocupando todo el ancho; estado y botones abajo */
 .dose{grid-template-columns:6px minmax(0,1fr);row-gap:10px;padding:12px 14px 12px 0}
@@ -547,7 +566,8 @@ h1,h2,h3,.name,.s-med h3,.alert strong,.card h3,.cita h3,.dose .name{overflow-wr
 
   <!-- MEDS -->
   <section class="view" id="v-meds" hidden>
-    <div class="row spread"><h2>Medicamentos</h2><button class="btn primary" id="addMed">+ Agregar medicamento</button></div>
+    <div class="row spread"><h2>Medicamentos</h2><div class="row" style="gap:8px"><button class="btn ghost" id="readRx" type="button">📷 Leer receta (IA)</button><button class="btn primary" id="addMed">+ Agregar medicamento</button></div></div>
+    <input type="file" id="rxCam" accept="image/*" capture="environment" hidden>
     <div class="grid2" id="medList"></div>
   </section>
 
@@ -696,6 +716,7 @@ h1,h2,h3,.name,.s-med h3,.alert strong,.card h3,.cita h3,.dose .name{overflow-wr
     <button class="s-btn" data-s="hoy"><span class="s-ico">💊</span>Mis pastillas de hoy</button>
     <button class="s-btn" data-s="cita"><span class="s-ico">📅</span>Mi próxima cita</button>
     <button class="s-btn" data-s="presion"><span class="s-ico">❤️</span>Anotar mi presión</button>
+    <button class="s-btn" data-s="ficha" type="button"><span class="s-ico">🩺</span>Mi ficha médica<small>para emergencias</small></button>
     <button class="s-btn sos wide" data-s="ayuda" type="button"><span class="s-ico">🆘</span>Necesito ayuda<small>avisa a su familia</small></button>
   </div>
   <div id="sPanel"></div>
@@ -776,13 +797,15 @@ const local = {
   save(){ const o = {}; COLS.forEach(c => o[c] = Object.fromEntries(S[c])); ls.set("pf-data", o); }
 };
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
-async function put(col, id, data){
+async function put(col, id, data, opt){
+  if(!opt?.remote && data && typeof data === "object") data = { ...data, _t: Date.now() };
   S[col].set(id, data); render();
-  if(db){ try{ await db.collection(col).doc(id).set(data); } catch(e){ fail(e); } } else local.save();
+  if(db){ try{ await db.collection(col).doc(id).set(data); } catch(e){ fail(e); } } else { local.save(); syncQueue(); }
 }
 async function del(col, id){
+  const tomb = ls.get("pf-tomb", {}); tomb[col + "|" + id] = Date.now(); ls.set("pf-tomb", tomb);
   S[col].delete(id); render();
-  if(db){ try{ await db.collection(col).doc(id).delete(); } catch(e){ fail(e); } } else local.save();
+  if(db){ try{ await db.collection(col).doc(id).delete(); } catch(e){ fail(e); } } else { local.save(); syncQueue(); }
 }
 function fail(e){
   if(e && e.code === "invalid_argument"){ canWrite = false; toast("Solo puedes ver: no tienes permiso para guardar cambios"); }
@@ -1015,6 +1038,7 @@ function renderMeds(){
   </div>`).join("");
   document.querySelectorAll("[data-edit-med]").forEach(b => b.onclick = () => openMed(b.dataset.editMed));
   document.querySelectorAll("[data-surtir]").forEach(b => b.onclick = () => openSurtido(b.dataset.surtir));
+  document.querySelectorAll("[data-rx-cita]").forEach(b => b.onclick = () => verRecetaCita(b.dataset.rxCita));
 }
 
 function renderCitas(citas, fut, day){
@@ -1028,7 +1052,7 @@ function renderCitas(citas, fut, day){
       ${c.preparacion?`<div style="font-size:.95rem"><b>Preparación:</b> ${esc(c.preparacion)}</div>`:""}
       ${c.resultado?`<div style="font-size:.95rem"><b>Resultado:</b> ${esc(c.resultado)}</div>`:""}</div>
     <div class="acts row" style="justify-content:flex-end">${c.estado==="asistio"?'<span class="tag tomada">Asistió</span>':c.estado==="cancelada"?'<span class="tag omitida">Cancelada</span>':c.fecha===day?'<span class="tag ahora">Hoy</span>':""}
-      <button class="btn small ghost" data-w data-edit-cita="${c.id}">Editar</button></div></div>`; };
+      ${c.fotoReceta ? `<button class="btn small ghost" data-rx-cita="${c.id}">📷 Receta</button>` : ""}<button class="btn small ghost" data-w data-edit-cita="${c.id}">Editar</button></div></div>`; };
   $("#citasFut").innerHTML = fut.map(c=>card(c,false)).join("") || emptyState("Sin citas próximas", "Agenda la siguiente consulta, estudio o terapia.", "+ Agendar cita");
   const b=$("#citasFut").querySelector("[data-empty]"); if(b) b.onclick = () => S.pacientes.size?openCita():openPaciente();
   $("#citasPas").innerHTML = pas.map(c=>card(c,true)).join("") || `<span class="muted">Aquí quedan las citas pasadas y canceladas.</span>`;
@@ -1052,7 +1076,7 @@ function renderPacientes(){
     const edad = p.nacimiento ? Math.floor((Date.now()-new Date(p.nacimiento+"T00:00").getTime())/31557600000) : null;
     return `<div class="card"><div class="head"><div><h3 style="font-size:1.3rem"><span class="pdot" style="background:${esc(p.color)};width:12px;height:12px"></span>${esc(p.nombre)}</h3>
       <div class="muted">${esc(p.relacion||"")}${edad!=null?` · ${edad} años`:""}${p.ejemplo?' · <span class="tag pendiente">Ejemplo</span>':""}</div></div>
-      <button class="btn small ghost" data-w data-edit-pac="${id}">Editar</button></div>
+      <div class="row" style="gap:6px"><button class="btn small ghost" data-ficha="${id}">🩺 Ficha</button><button class="btn small ghost" data-w data-edit-pac="${id}">Editar</button></div></div>
       <dl class="kv">
         <dt>Alergias</dt><dd>${p.alergias?`<b style="color:var(--late)">${esc(p.alergias)}</b>`:"Ninguna registrada"}</dd>
         ${p.sangre?`<dt>Tipo de sangre</dt><dd>${esc(p.sangre)}</dd>`:""}
@@ -1065,6 +1089,7 @@ function renderPacientes(){
       <div class="row muted" style="font-size:.9rem">${[...S.meds.values()].filter(m=>m.pacienteId===id&&m.activo!==false).length} medicamentos activos · ${[...S.citas.values()].filter(c=>c.pacienteId===id&&c.estado!=="cancelada"&&c.fecha>=ymd(new Date())).length} citas próximas</div>
     </div>`; }).join("");
   document.querySelectorAll("[data-edit-pac]").forEach(b => b.onclick = () => openPaciente(b.dataset.editPac));
+  document.querySelectorAll("[data-ficha]").forEach(b => b.onclick = () => openFicha(b.dataset.ficha));
 }
 
 /* ---------- Formularios ---------- */
@@ -1209,12 +1234,14 @@ function openReg(id){
     ${field("oxigeno","Oxigenación (%)",r.oxigeno,{type:"number",step:"1"})}
     ${field("peso","Peso (kg)",r.peso,{type:"number",step:"0.1"})}
     ${field("notas","Notas / síntomas",r.notas,{full:true,type:"textarea"})}</div>`,
-    async d => { await put("registros", id||newId(), {...(id?r:{}), ...d}); toast("Registro guardado"); },
+    async d => { await put("registros", id||newId(), {...(id?r:{}), ...d}); const m = String(d.presion||"").trim().match(/^(\d{2,3})\/(\d{2,3})$/); const nv = m ? bpNivel(+m[1], +m[2]) : "normal"; toast(nv === "normal" ? "Registro guardado" : `Registro guardado · presión ${nv === "baja" ? "baja" : "alta"} según sus límites`); },
     id ? async () => { await del("registros", id); toast("Registro eliminado"); } : null);
 }
 
 $("#addPac").onclick = () => openPaciente();
 $("#addMed").onclick = () => openMed();
+$("#readRx").onclick = () => { if(!iaOn()) return toast(window.claude ? "Leer recetas funciona en el teléfono o en tu página de GitHub" : "Primero conecta una IA en los ajustes del doctor (engrane)"); $("#rxCam").click(); };
+$("#rxCam").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if(!f) return; try { leerReceta(await photoToDataURL(f, 1600, true), focusIds()[0]); } catch { toast("No pude abrir la foto"); } };
 $("#addCita").onclick = () => openCita();
 $("#addReg").onclick = () => openReg();
 ["#addPac","#addMed","#addCita","#addReg"].forEach(s => $(s).setAttribute("data-w",""));
@@ -1274,7 +1301,7 @@ async function syncRemote(){
   }catch{}
 }
 document.addEventListener("visibilitychange", () => { if(!document.hidden) syncRemote(); });
-const APP_VER = "2 dic 2026 (e)";
+const APP_VER = "12 dic 2026";
 document.documentElement.setAttribute("lang", "es");
 document.querySelectorAll(".appver").forEach(e => e.textContent = "versión " + APP_VER);
 if(!window.claude){
@@ -1583,8 +1610,16 @@ async function iaHttp(url, method, headers, body, signal){
   const r = await fetch(url, { method, signal, headers, body: body ? JSON.stringify(body) : undefined });
   return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
 }
+function iaMsgs(msgs, fmt){
+  return msgs.map(m => !Array.isArray(m.content) ? m : { role: m.role, content: m.content.map(p => {
+    if(p.type !== "image") return p;
+    if(fmt === "anthropic"){ const mm = String(p.data).match(/^data:([^;]+);base64,(.*)$/); return { type: "image", source: { type: "base64", media_type: mm?.[1] || "image/jpeg", data: mm?.[2] || "" } }; }
+    return { type: "image_url", image_url: { url: p.data } };
+  }) });
+}
 async function iaChat(system, msgs, { signal, max = 700, cfgOverride } = {}){
   const c = cfgOverride || iaCfg(); if(!c.P || !c.key) throw new Error("Sin clave de IA");
+  msgs = iaMsgs(msgs, c.P.fmt);
   const base = String(c.url).replace(/\/+$/, ""), ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 30000);
   if(signal) signal.addEventListener("abort", () => ctl.abort());
   try {
@@ -1797,11 +1832,21 @@ function openCfg(){
         </div>
         <div class="field"><label for="f-famTopic">Tema privado (como una contraseña: no lo compartas)</label><div class="row" style="flex-wrap:nowrap"><input id="f-famTopic" name="famTopic" class="mono" value="${esc(fc.topic || famNewTopic())}" style="flex:1;min-width:0"><button type="button" class="btn small ghost" id="famCopy">Copiar</button><button type="button" class="btn small ghost" id="famGen">Otro</button></div></div>
         <div class="row"><button type="button" class="btn small ghost" id="famTest">Enviar aviso de prueba</button><span class="hint" id="famTestOut"></span></div>
+        <div class="fgrid" style="margin-top:6px">
+          <div class="field"><label for="f-famSync">Sincronizar los datos entre teléfonos</label><select id="f-famSync" name="famSync"><option value="1" ${fc.sync!==false?"selected":""}>Sí (cifrado, con el mismo tema)</option><option value="0" ${fc.sync===false?"selected":""}>No</option></select></div>
+          <div class="field"><label for="f-devName">Nombre de este teléfono</label><input id="f-devName" name="devName" value="${esc(ls.get("pf-devname",""))}" placeholder="Ej. Carlos, o Mamá"></div>
+          <div class="field"><label for="f-resumen">Resumen cada domingo</label><select id="f-resumen" name="resumen"><option value="1" ${rc.resumen!==false?"selected":""}>Sí, mandarlo a la familia</option><option value="0" ${rc.resumen===false?"selected":""}>No</option></select></div>
+        </div>
+        <p class="hint sync-st" id="syncSt" style="margin:4px 0 0"></p>
+        <div class="row" style="gap:8px"><button type="button" class="btn small ghost" id="syncNow">🔄 Sincronizar ahora</button><button type="button" class="btn small ghost" id="syncAll">Mandar todo lo de este teléfono</button><button type="button" class="btn small ghost" id="resNow">📊 Enviar resumen ahora</button><button type="button" class="btn small ghost" id="famInv">👪 Invitar a otro familiar</button></div>
+        <div id="famInvBox" hidden style="display:grid;gap:8px;margin-top:8px"></div>
       </div></div>
     <div class="field full"><label>Recordatorios</label>
       <div class="fgrid">
         <div class="field"><label for="f-bpOn">Recordar tomarse la presión</label><select id="f-bpOn" name="bpOn"><option value="1" ${rc.presion?"selected":""}>Sí, diario</option><option value="0" ${rc.presion?"":"selected"}>No</option></select></div>
         <div class="field"><label for="f-bpHora">Hora de la presión</label><input type="time" id="f-bpHora" name="bpHora" value="${esc(rc.presionHora)}"></div>
+        <div class="field"><label for="f-bpAlta">Presión alta a partir de</label><input id="f-bpAlta" name="bpAlta" value="${esc(rc.bpAlta)}" placeholder="140/90" inputmode="numeric" pattern="\\d{2,3}/\\d{2,3}"><small class="hint">La que indique su médico</small></div>
+        <div class="field"><label for="f-bpBaja">Presión baja por debajo de</label><input id="f-bpBaja" name="bpBaja" value="${esc(rc.bpBaja)}" placeholder="90/60" inputmode="numeric" pattern="\\d{2,3}/\\d{2,3}"></div>
         <div class="field full"><label>Avisos hablados en el teléfono de ella (app)</label>
           <div class="pillbox" style="display:grid;gap:10px">
             <p class="hint" style="margin:0">En lugar del tono, el teléfono le dice en voz alta su nombre y qué hacer. Funciona aunque la pantalla esté apagada.</p>
@@ -1842,13 +1887,19 @@ function openCfg(){
       if(nuevo.mensaje !== (c.mensaje||"")) nuevo.mensajeFecha = ymd(new Date());
       if(JSON.stringify(nuevo) !== JSON.stringify(c)) await put("config", "asistente", nuevo);
       const topic = String(d.famTopic||"").trim().replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
-      const fam = { activo: d.famActivo === "1" && topic.length >= 12, topic, minutos: Number(d.famMin) || 45, avisarTomas: d.famTomas !== "0" };
-      if(JSON.stringify(fam) !== JSON.stringify(famCfg())) await put("config", "familia", fam);
+      const fam = { activo: d.famActivo === "1" && topic.length >= 12, topic, minutos: Number(d.famMin) || 45, avisarTomas: d.famTomas !== "0", sync: d.famSync !== "0" };
+      const { _t: _ft, ...famOld } = famCfg();
+      if(JSON.stringify(fam) !== JSON.stringify(famOld)) await put("config", "familia", fam);
+      ls.set("pf-devname", String(d.devName || "").trim().slice(0, 30));
       const rec = { presion: d.bpOn === "1", presionHora: /^\d{2}:\d{2}$/.test(d.bpHora||"") ? d.bpHora : "09:00", recetaDias: Number(d.recDias) || 7,
         voz: d.vozOn !== "0", vozCitas: d.vozCitas !== "0", vozPresion: d.vozPresion !== "0", vozAnimo: d.vozAnimo !== "0",
         vozEstilo: d.vozEstilo === "normal" ? "normal" : "carino", grabDetalles: d.grabDet !== "0", vozTono: ["aguda","grave"].includes(d.vozTono) ? d.vozTono : "normal", vozVel: d.vozVel === "lenta" ? "lenta" : "normal",
-        animo: d.animoOn === "1", animoHora: /^\d{2}:\d{2}$/.test(d.animoHora||"") ? d.animoHora : "10:00" };
-      if(JSON.stringify(rec) !== JSON.stringify(recCfg())) await put("config", "recordatorios", rec);
+        animo: d.animoOn === "1", animoHora: /^\d{2}:\d{2}$/.test(d.animoHora||"") ? d.animoHora : "10:00",
+        bpAlta: /^\d{2,3}\/\d{2,3}$/.test(String(d.bpAlta||"").trim()) ? String(d.bpAlta).trim() : "140/90",
+        bpBaja: /^\d{2,3}\/\d{2,3}$/.test(String(d.bpBaja||"").trim()) ? String(d.bpBaja).trim() : "90/60",
+        resumen: d.resumen !== "0", fichaBloqueo: recCfg().fichaBloqueo === true };
+      const { _t: _rt, ...recOld } = recCfg();
+      if(JSON.stringify(rec) !== JSON.stringify(recOld)) await put("config", "recordatorios", rec);
       if(d.famActivo === "1" && topic.length < 12) toast("El tema debe tener al menos 12 letras o números");
       iaGuardar(d);
       NAT.sig = ""; queueNative(true); famQueue();
@@ -1868,6 +1919,20 @@ function openCfg(){
   $("#famQuitar").onclick = () => { $("#f-fotoFam").value = ""; $("#famPrev").innerHTML = `<span class="hint" style="display:grid;place-items:center;height:100%">Sin foto</span>`; };
   $("#f-vel").oninput = e => $("#velOut").textContent = Number(e.target.value).toFixed(1);
   $("#famGen").onclick = () => { $("#f-famTopic").value = famNewTopic(); };
+  syncStatus();
+  $("#syncNow").onclick = async () => { if(!syncOn()) return toast("Primero activa los avisos a la familia y guarda"); $("#syncSt").textContent = "Sincronizando…"; await syncPush(); await syncPull(); };
+  $("#syncAll").onclick = async e => {
+    if(!syncOn()) return toast("Primero activa los avisos a la familia y guarda");
+    if(e.target.dataset.ok !== "1"){ e.target.dataset.ok = "1"; e.target.textContent = "¿Seguro? Lo de este teléfono gana. Toque otra vez"; return; }
+    const now = Date.now(); COLS.forEach(c => S[c].forEach((v, id) => S[c].set(id, { ...v, _t: now }))); local.save();
+    e.target.textContent = "Mandando…"; await syncPush(); e.target.textContent = "✅ Mandado"; e.target.dataset.ok = "";
+  };
+  $("#resNow").onclick = async () => { if(!famOn()) return toast("Primero activa los avisos a la familia y guarda"); toast(await famSend("📊 Resumen de la semana", resumenTexto(), 3, ["bar_chart"]) ? "Resumen enviado" : "No se pudo enviar"); };
+  $("#famInv").onclick = async () => {
+    const box = $("#famInvBox"), topic = String($("#f-famTopic").value || "").trim(); box.hidden = !box.hidden; if(box.hidden) return;
+    box.innerHTML = `<p class="hint" style="margin:0"><b>Para otro familiar:</b><br>1) Que instale <b>ntfy</b> (gratis) y toque <b>+</b>. 2) Que escanee este código o escriba el tema <b class="mono">${esc(topic)}</b>. Así le llegan los mismos avisos y puede tocar <b>🙋 Yo me encargo</b>.<br>3) Si quiere ver y cambiar todo, que instale también el Pastillero, ponga el mismo tema en estos ajustes y deje <b>Sincronizar</b> en Sí.</p><div class="ficha-qr" id="invQr">…</div>`;
+    try { const q = (await loadQR())(0, "M"); q.addData(`https://ntfy.sh/${topic}`, "Byte"); q.make(); $("#invQr").innerHTML = q.createSvgTag(5, 8); } catch { $("#invQr").textContent = "Sin internet para el código: compártale el tema escrito."; }
+  };
   $("#famCopy").onclick = async () => { const v = $("#f-famTopic").value; try { await navigator.clipboard.writeText(v); toast("Tema copiado"); } catch { $("#f-famTopic").select(); toast("Selecciona y copia el tema"); } };
   $("#famTest").onclick = async () => {
     const topic = String($("#f-famTopic").value||"").trim();
@@ -2044,7 +2109,9 @@ function renderSPanel(){
       <p style="margin:0;font-size:1.15rem">${famOn() ? "Les llega un aviso urgente a su teléfono" : "Le marco a su familia"}${tel ? " y le marco a " + esc(String(p.contacto||"su familia").replace(/[\d\s()+-]{7,}/, "").trim() || "su familia") : ""}.</p>
       <button class="s-big" type="button" id="sSosYes">Sí, necesito ayuda</button>
       <button class="s-small" type="button" id="sSosNo" style="background:var(--sunk);color:var(--ink)">No, fue un error</button>
-      <p class="hint" style="margin:0;font-size:1rem">Si es una emergencia grave, llame al 911 con el botón rojo de abajo.</p></div>`;
+      <p class="hint" style="margin:0;font-size:1rem">Si es una emergencia grave, llame al 911 con el botón rojo de abajo.</p>
+      <button class="s-small" type="button" id="sSosFicha" style="background:#fff;color:var(--ink);border:2px solid var(--line)">🩺 Enseñar mi ficha médica</button></div>`;
+    $("#sSosFicha").onclick = () => openFicha(SM.pid);
     $("#sSosYes").onclick = sPedirAyuda;
     $("#sSosNo").onclick = () => { SM.panel = null; renderSPanel(); sSay("Está bien. Aquí sigo si me necesita."); };
   } else if(SM.panel === "surtir"){
@@ -2074,11 +2141,16 @@ async function sSaveBP(){
   const n = new Date();
   await put("registros", newId(), { pacienteId: SM.pid, fechaHora: `${ymd(n)}T${pad(n.getHours())}:${pad(n.getMinutes())}`, presion: `${sis}/${dia}`, glucosa: "", temp: "", oxigeno: "", peso: "", notas: pul ? `Pulso ${pul}. Anotado por la paciente.` : "Anotado por la paciente." });
   let t = `Gracias, ${firstName(SM.pid)}. Anoté su presión: ${sis} sobre ${dia}.`;
-  if(sis >= 180 || dia >= 120) t += " Está muy alta. Si tiene dolor de cabeza fuerte, dolor en el pecho, falta de aire o se siente confundida, llame al 911. Si no, avísele ahorita a su familia y a su doctor.";
-  else if(sis >= 140 || dia >= 90) t += " Está algo alta. Siga sus pastillas como se las recetaron y coménteselo a su doctor.";
-  else if(sis < 90 || dia < 60) t += " Está baja. Si se siente mareada, siéntese o acuéstese y avísele a su familia.";
+  const niv = bpNivel(sis, dia), L = bpLim(), seguidas = bpSeguidasAltas(SM.pid), aviso = famOn() ? " Ya le avisé a su familia." : " Avísele a su familia.";
+  if(niv === "crisis") t += ` Está muy alta.${aviso} Si tiene dolor de cabeza fuerte, dolor en el pecho, falta de aire o se siente confundida, llame al 911 con el botón rojo.`;
+  else if(niv === "alta") t += ` Está alta.${aviso} Siga sus pastillas como se las recetaron y coménteselo a su doctor.`;
+  else if(niv === "baja") t += ` Está baja.${aviso} Si se siente mareada, siéntese o acuéstese.`;
   else t += " Muy bien.";
-  famSend(`❤️ Presión de ${firstName(SM.pid)}: ${sis}/${dia}`, `Anotada a las ${sHora(n.getHours()*60 + n.getMinutes())}${pul ? ` · pulso ${pul}` : ""} · ${sis >= 180 || dia >= 120 ? "MUY ALTA: llámale ahora." : sis >= 140 || dia >= 90 ? "Algo alta." : sis < 90 || dia < 60 ? "Baja." : "Normal."}`, sis >= 180 || dia >= 120 ? 5 : sis >= 140 || dia >= 90 ? 4 : 2, ["heart"]);
+  const hora = sHora(n.getHours()*60 + n.getMinutes()), extra = seguidas >= 3 ? ` Ya van ${seguidas} lecturas seguidas altas: conviene avisarle a su doctor.` : "";
+  const telP = String(pacOf(SM.pid)?.telPaciente || "").replace(/[^\d+]/g, ""), llamar = telP ? [{ action: "view", label: `Llamar a ${firstName(SM.pid)}`, url: "tel:" + telP }] : [];
+  if(niv === "normal") famSend(`❤️ Presión de ${firstName(SM.pid)}: ${sis}/${dia}`, `Anotada a las ${hora}${pul ? ` · pulso ${pul}` : ""} · Normal.`, 2, ["heart"]);
+  else famUrgente(`❤️ Presión ${niv === "crisis" ? "MUY ALTA" : niv === "alta" ? "alta" : "baja"} de ${firstName(SM.pid)}: ${sis}/${dia}`,
+    `Anotada a las ${hora}${pul ? ` · pulso ${pul}` : ""}. Sus límites: alta ${L.as}/${L.ad}, baja ${L.bs}/${L.bd}.${niv === "crisis" ? " Llámale ahora." : ""}${extra}`, niv === "crisis" ? 5 : 4, ["heart", "warning"], llamar);
   SM.panel = null; renderSPanel(); renderSAlerts(); sSay(t);
 }
 function sReminders(ds){
@@ -2138,6 +2210,7 @@ $("#sCam").onchange = async e => {
 document.querySelectorAll("#simple [data-s]").forEach(b => b.onclick = () => {
   AS.interacted = true; const k = b.dataset.s;
   if(!SM.pid) return;
+  if(k === "ficha"){ openFicha(SM.pid); sSay("Esta es su ficha médica. Si alguien la tiene que atender, enséñele esta pantalla."); return; }
   if(k === "ayuda"){ SM.panel = "ayuda"; renderSPanel(); vibrar("cita"); sSay("¿Quiere que le avise a su familia que necesita ayuda? Toque el botón rojo grande."); return; }
   SM.panel = (SM.panel === k && k !== "toca") ? null : k;
   renderSPanel();
@@ -2259,6 +2332,7 @@ async function nativeInit(){
     await NAT.LN.createChannel({ id: "tomas", name: "Tomas de medicamento", description: "Avisos para tomar las pastillas", importance: 5, visibility: 1, sound: "aviso.wav", vibration: true, lights: true, lightColor: "#0E7A62" });
     await NAT.LN.createChannel({ id: "tomas_voz", name: "Tomas (aviso hablado)", description: "La app dice en voz alta el nombre de la pastilla", importance: 5, visibility: 1, sound: "silencio.wav", vibration: true, lights: true, lightColor: "#0E7A62" });
     await NAT.LN.createChannel({ id: "citas", name: "Citas médicas", description: "Recordatorios de citas", importance: 4, visibility: 1, sound: "aviso.wav", vibration: true });
+    await NAT.LN.createChannel({ id: "ficha", name: "Ficha médica (pantalla de bloqueo)", description: "Datos de emergencia siempre visibles", importance: 2, visibility: 1, vibration: false });
     await NAT.LN.createChannel({ id: "citas_voz", name: "Citas (aviso hablado)", description: "La app dice en voz alta lo de la cita", importance: 5, visibility: 1, sound: "silencio.wav", vibration: true, lights: true, lightColor: "#2D59A3" });
     await NAT.LN.createChannel({ id: "citas_alerta", name: "Citas médicas (insistente)", description: "Avisos repetidos el día de la cita", importance: 5, visibility: 1, sound: "aviso.wav", vibration: true, lights: true, lightColor: "#2D59A3" });
     await NAT.LN.registerActionTypes({ types: [
@@ -2273,6 +2347,7 @@ async function nativeInit(){
     if(p.display !== "granted") p = await NAT.LN.requestPermissions();
     NAT.perm = p.display;
   } catch {}
+  if(recCfg().fichaBloqueo) setTimeout(() => fichaBloqueo(true), 3000);
   try { NAT.Voz = natPlugin("VozAviso"); await NAT.Voz.estado(); NAT.vozOk = true; } catch { NAT.vozOk = false; }
   queueNative(true);
   checkUpdate();
@@ -2499,6 +2574,7 @@ async function scheduleNative(){
 }
 async function onNatAction(a){
   const ex = a?.notification?.extra || {};
+  if(ex.kind === "ficha"){ openFicha(ex.pid); return; }
   if(ex.kind === "cita" && a.actionId === "ENCAMINO" && ex.cid){ citaEnCamino(ex.cid); return; }
   if(ex.kind === "toma"){
     const today = ymd(new Date());
@@ -2537,7 +2613,7 @@ nativeInit();
 /* ---------- Avisos a la familia (ntfy.sh, sin cuentas) ---------- */
 const NTFY = "https://ntfy.sh";
 const famCfg = () => S.config.get("familia") || {};
-const recCfg = () => ({ presion: true, presionHora: "09:00", recetaDias: 7, voz: true, vozCitas: true, vozPresion: true, vozAnimo: true, vozEstilo: "carino", vozTono: "normal", vozVel: "normal", animo: true, animoHora: "10:00", ...(S.config.get("recordatorios") || {}) });
+const recCfg = () => ({ presion: true, presionHora: "09:00", recetaDias: 7, bpAlta: "140/90", bpBaja: "90/60", resumen: true, voz: true, vozCitas: true, vozPresion: true, vozAnimo: true, vozEstilo: "carino", vozTono: "normal", vozVel: "normal", animo: true, animoHora: "10:00", ...(S.config.get("recordatorios") || {}) });
 const famNewTopic = () => "pastillero-" + Array.from(crypto.getRandomValues(new Uint8Array(12)), b => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
 const FAM = { t: null, busy: false, again: false, taken: [], tt: null };
 const famOn = () => { const f = famCfg(); return !!(f.activo && /^[A-Za-z0-9_-]{12,64}$/.test(f.topic || "")) && !window.claude; };
@@ -2551,8 +2627,244 @@ async function famSend(title, message, priority = 3, tags = []){
   if(!famOn()) return false;
   try { await famPost({ title, message, priority, tags }); return true; } catch { return false; }
 }
+/* ---------- Avisos urgentes con «🙋 Yo me encargo» (varios familiares) ---------- */
+async function famUrgente(title, message, priority = 4, tags = [], actions = []){
+  if(!famOn()) return false;
+  const acts = actions.slice(0, 2).concat([{ action: "http", label: "🙋 Yo me encargo", url: `${NTFY}/${famCfg().topic}`, method: "POST",
+    headers: { Title: "Ya se encargan", Tags: "raising_hand", Priority: "3" }, body: `Alguien de la familia ya está atendiendo: ${title}`, clear: true }]);
+  try { await famPost({ title, message, priority, tags, actions: acts }); ackWatch(title); return true; } catch { return false; }
+}
+/* En el teléfono de ella: si alguien toca «Yo me encargo», se lo dice */
+function ackWatch(title){
+  if(!SM.on) return;
+  const since = Math.floor(Date.now() / 1000) - 5, fin = Date.now() + 30 * 60000;
+  clearInterval(FAM.ackT);
+  FAM.ackT = setInterval(async () => {
+    if(Date.now() > fin) return clearInterval(FAM.ackT);
+    try {
+      const t = await (await fetch(`${NTFY}/${famCfg().topic}/json?poll=1&since=${since}&tags=raising_hand`)).text();
+      if(!t.split("\n").some(l => { try { return JSON.parse(l).event === "message"; } catch { return false; } })) return;
+      clearInterval(FAM.ackT); vibrar("ok");
+      sSay(`${firstName(SM.pid)}, su familia ya vio su aviso y se está encargando.`);
+      const n = new Date();
+      put("registros", newId(), { pacienteId: SM.pid, fechaHora: `${ymd(n)}T${pad(n.getHours())}:${pad(n.getMinutes())}`, presion: "", glucosa: "", temp: "", oxigeno: "", peso: "", notas: `La familia atendió el aviso: ${title.replace(/\p{Extended_Pictographic}/gu, "").trim()}` });
+    } catch {}
+  }, 20000);
+}
+
+/* ---------- Presión: límites que indique su médico ---------- */
+function bpLim(){ const rc = recCfg(), a = String(rc.bpAlta || "140/90").split("/").map(Number), b = String(rc.bpBaja || "90/60").split("/").map(Number); return { as: a[0] || 140, ad: a[1] || 90, bs: b[0] || 90, bd: b[1] || 60 }; }
+function bpNivel(sv, dv){ const L = bpLim(); if(sv >= 180 || dv >= 120) return "crisis"; if(sv >= L.as || dv >= L.ad) return "alta"; if(sv < L.bs || dv < L.bd) return "baja"; return "normal"; }
+function bpSeguidasAltas(pid){
+  const rs = [...S.registros.values()].filter(r => r.pacienteId === pid && /^\d{2,3}\/\d{2,3}$/.test(String(r.presion || "").trim())).sort((a, b) => String(b.fechaHora).localeCompare(a.fechaHora));
+  let n = 0; for(const r of rs){ const [a, b] = r.presion.split("/").map(Number); if(["alta", "crisis"].includes(bpNivel(a, b))) n++; else break; } return n;
+}
+
+/* ---------- Resumen de la semana para la familia ---------- */
+function resumenTexto(){
+  const W = weekSummary(7); if(!W.length) return "Sin datos.";
+  const hoy = ymd(new Date()), en7 = ymd(new Date(Date.now() + 7 * 86400000));
+  return W.map(w => {
+    let prog = 0, tom = 0; w.per.forEach(e => { prog += e.prog; tom += e.tom; });
+    const L = [`💊 Pastillas: ${tom} de ${prog} (${pct(tom, prog)}%)${w.missed.length ? ` · ${w.missed.length} sin marcar` : ""}`];
+    if(w.bp.length){ const a = k => Math.round(w.bp.reduce((s, x) => s + x[k], 0) / w.bp.length), al = w.bp.filter(x => ["alta","crisis"].includes(bpNivel(x.s, x.d))).length, ba = w.bp.filter(x => bpNivel(x.s, x.d) === "baja").length;
+      L.push(`❤️ Presión: ${w.bp.length} ${w.bp.length === 1 ? "lectura" : "lecturas"}, promedio ${a("s")}/${a("d")}${al ? ` · ${al} altas` : ""}${ba ? ` · ${ba} bajas` : ""}`); }
+    else L.push("❤️ Presión: no se anotó");
+    const an = [...S.registros.values()].filter(r => r.pacienteId === w.id && r.animo && String(r.fechaHora).slice(0, 10) >= w.desde), cnt = [0,0,0,0,0]; an.forEach(r => cnt[r.animo - 1]++);
+    if(an.length) L.push(`🙂 Ánimo: ${ANIMOS.map((x, i) => cnt[i] ? `${x[1]} ${cnt[i]}` : "").filter(Boolean).join(", ")}`);
+    const cs = [...S.citas.values()].filter(c => c.pacienteId === w.id && c.estado !== "cancelada" && c.fecha >= hoy && c.fecha <= en7).sort((a, b) => (a.fecha + a.hora).localeCompare(b.fecha + b.hora));
+    L.push(cs.length ? `📅 Citas: ${cs.map(c => `${c.especialidad || "Consulta"} ${fCorta(c.fecha)} ${sHora(toMin(c.hora))}`).join("; ")}` : "📅 Sin citas esta semana");
+    const low = [...S.meds.values()].filter(m => m.pacienteId === w.id && m.activo !== false && lowStock(m)).map(m => m.nombre);
+    if(low.length) L.push(`🛒 Surtir: ${low.join(", ")}`);
+    return `${firstName(w.id)} (${fCorta(w.desde)} al ${fCorta(w.hasta)})\n` + L.join("\n");
+  }).join("\n\n");
+}
+async function resumenCheck(){
+  if(!famOn() || !SM.on || recCfg().resumen === false) return;
+  const n = new Date(), dw = n.getDay(), h = n.getHours();
+  if(!((dw === 0 && h >= 18) || dw === 1 || dw === 2)) return;
+  const dom = new Date(n.getFullYear(), n.getMonth(), n.getDate() - dw), k = "pf-resumen-" + ymd(dom);
+  if(ls.get(k, false)) return;
+  if(await famSend("📊 Resumen de la semana", resumenTexto(), 3, ["bar_chart"])) ls.set(k, true);
+}
+
+/* ---------- Ficha médica de emergencia ---------- */
+async function loadQR(){
+  if(!window.qrcode) await new Promise((res, rej) => { const sc = document.createElement("script"); sc.src = "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+  if(window.qrcode.stringToBytesFuncs?.["UTF-8"]) window.qrcode.stringToBytes = window.qrcode.stringToBytesFuncs["UTF-8"];
+  return window.qrcode;
+}
+function fichaDatos(pid){
+  const p = pacOf(pid) || {}, meds = [...S.meds.values()].filter(m => m.pacienteId === pid && m.activo !== false && !m.ejemplo).map(m => `${m.nombre}${m.dosis ? " (" + String(m.dosis).replace(/\s*·\s*/g, ", ") + ")" : ""}`);
+  return { p, meds, filas: [
+    ["Edad", p.nacimiento ? `${edadDe(p.nacimiento)} años (nació ${fmtFecha(p.nacimiento)})` : ""],
+    ["Sangre", p.sangre], ["Alergias", p.alergias || "Ninguna conocida"], ["Padecimientos", p.padecimientos],
+    ["Medicamentos", meds.join("; ")], ["Seguro", p.seguro], ["Médico", [p.medico, p.telMedico].filter(Boolean).join(" · tel ")],
+    ["Emergencia", [p.contacto, p.telContacto].filter(Boolean).join(" · tel ")]].filter(f => f[1]) };
+}
+const fichaTexto = pid => { const F = fichaDatos(pid); return ["FICHA MÉDICA DE EMERGENCIA", `Nombre: ${F.p.nombre || ""}`, ...F.filas.map(f => `${f[0]}: ${f[1]}`)].join("\n"); };
+async function openFicha(pid){
+  pid = pid || SM.pid || focusIds()[0]; const F = fichaDatos(pid); if(!F.p.nombre) return;
+  let el = $("#ficha"); if(!el){ el = document.createElement("div"); el.id = "ficha"; el.className = "ficha"; document.body.appendChild(el); el.onclick = e => { if(e.target === el) el.hidden = true; }; }
+  const tel = String(F.p.telContacto || "").replace(/[^\d+]/g, ""), quien = String(F.p.contacto || "familia").replace(/[\d\s()+-]{7,}/, "").trim() || "familia";
+  el.innerHTML = `<div class="ficha-in" role="dialog" aria-label="Ficha médica de emergencia">
+    <div class="ficha-top"><b>🩺 FICHA MÉDICA DE EMERGENCIA</b><button type="button" class="ficha-x" aria-label="Cerrar">✕</button></div>
+    <h2>${esc(F.p.nombre)}</h2>
+    <dl>${F.filas.map(f => `<dt>${esc(f[0])}</dt><dd class="${f[0] === "Alergias" && F.p.alergias ? "alerg" : ""}">${esc(f[1])}</dd>`).join("")}</dl>
+    <div class="ficha-qr" id="fichaQr">…</div>
+    <p style="margin:0;text-align:center;color:#555;font-size:.95rem">Escanee con la cámara de cualquier teléfono para copiar estos datos.</p>
+    <div class="ficha-acts">${tel ? `<a class="btn primary" href="tel:${tel}">📞 Llamar a ${esc(quien)}</a>` : ""}<a class="btn danger" href="tel:911">🚨 Llamar al 911</a>
+      ${NAT.on ? `<button type="button" class="btn ghost" id="fichaLock">${recCfg().fichaBloqueo ? "Quitar de la pantalla de bloqueo" : "📌 Poner en la pantalla de bloqueo"}</button>` : ""}</div></div>`;
+  el.hidden = false;
+  el.querySelector(".ficha-x").onclick = () => { el.hidden = true; };
+  const lk = $("#fichaLock"); if(lk) lk.onclick = async () => { const on = !recCfg().fichaBloqueo; await put("config", "recordatorios", { ...recCfg(), fichaBloqueo: on }); await fichaBloqueo(on, pid); lk.textContent = on ? "Quitar de la pantalla de bloqueo" : "📌 Poner en la pantalla de bloqueo"; if(SM.on) sSay(on ? "Listo. Su ficha queda en la pantalla de bloqueo." : "Listo, la quité."); };
+  try { const q = (await loadQR())(0, "M"); q.addData(fichaTexto(pid), "Byte"); q.make(); $("#fichaQr").innerHTML = q.createSvgTag(4, 8); }
+  catch { $("#fichaQr").textContent = "(Sin internet para el código; los datos de arriba sirven igual.)"; }
+}
+async function fichaBloqueo(on, pid){
+  if(!NAT.on) return; pid = pid || SM.pid || focusIds()[0];
+  try {
+    await NAT.LN.cancel({ notifications: [{ id: 1990000001 }] });
+    if(!on) return;
+    const F = fichaDatos(pid), get = k => (F.filas.find(f => f[0] === k) || [])[1] || "";
+    await NAT.LN.schedule({ notifications: [{ id: 1990000001, channelId: "ficha", ongoing: true, autoCancel: false, smallIcon: "ic_stat_pill", iconColor: "#B8392A",
+      title: `🩺 Ficha médica: ${F.p.nombre}`, body: `Alergias: ${get("Alergias")} · Sangre: ${get("Sangre") || "?"} · Emergencia: ${get("Emergencia")}`, largeBody: fichaTexto(pid), extra: { kind: "ficha", pid } }] });
+  } catch {}
+}
+
+/* ---------- Leer receta con IA ---------- */
+async function leerReceta(dataUrl, pid){
+  if(!iaOn()) return toast("Primero conecta una IA en los ajustes del doctor (engrane)");
+  toast("Leyendo la receta… (puede tardar unos segundos)");
+  const prompt = `Eres un asistente que transcribe recetas médicas de México (por ejemplo del ISSSTE o IMSS). Lee la foto y devuelve SOLO un JSON, sin texto antes ni después, con esta forma:
+{"medicamentos":[{"nombre":"nombre y concentración, ej. Losartán 50 mg","dosis":"cuánto por toma, ej. 1 tableta","horas":["08:00","20:00"],"cadaHoras":12,"dias":30,"indicaciones":"ej. con alimentos"}],"medico":"","notas":""}
+Reglas: no inventes nada; si algo no se lee, déjalo vacío o null. "cada 8 horas" → cadaHoras 8 y horas desde las 08:00. "en la mañana" → "08:00"; "al mediodía" → "14:00"; "en la noche" → "21:00". "dias" es la duración si la receta la dice. Si la foto no es una receta, devuelve {"medicamentos":[],"notas":"no es receta"}.`;
+  let out;
+  try { out = await iaChat("Respondes solo con JSON válido.", [{ role: "user", content: [{ type: "image", data: dataUrl }, { type: "text", text: prompt }] }], { max: 1500 }); }
+  catch(e) { return toast("No pude leer la receta: " + String(e?.message || e).slice(0, 120)); }
+  let j; try { j = JSON.parse((String(out).match(/\{[\s\S]*\}/) || ["{}"])[0]); } catch { j = {}; }
+  const meds = (j.medicamentos || []).filter(m => m && m.nombre);
+  if(!meds.length) return toast(j.notas ? "La IA dice: " + String(j.notas).slice(0, 100) : "No encontré medicamentos en la foto. Intente con más luz y la receta derecha.");
+  const yaHay = n => [...S.meds.values()].some(m => m.pacienteId === pid && m.activo !== false && norm(m.nombre).split(" ")[0] === norm(n).split(" ")[0]);
+  openForm("Medicamentos de la receta", `<p class="hint" style="margin:0 0 8px">⚠️ Revise cada dato contra la receta: la IA puede equivocarse. Solo se guardan los que deje marcados.</p>
+    <img src="${dataUrl}" alt="Receta" style="width:100%;max-height:260px;object-fit:contain;border-radius:12px;border:1px solid var(--line);margin-bottom:8px">
+    <div style="display:grid;gap:10px">${meds.map((m, i) => { const hs = (m.horas || []).filter(h => /^\d{1,2}:\d{2}$/.test(h)).map(h => h.padStart(5, "0")), dup = yaHay(m.nombre); return `<div class="rx-item ${dup ? "dup" : ""}">
+      <label style="display:flex;gap:8px;align-items:center;font-weight:800"><input type="checkbox" name="ok${i}" ${dup ? "" : "checked"}> Agregar${dup ? ' <span class="hint">(ya tiene uno parecido)</span>' : ""}</label>
+      <div class="fgrid">${field("nombre" + i, "Medicamento", m.nombre)}${field("dosis" + i, "Dosis", m.dosis || "")}${field("horas" + i, "Horas", hs.join(", "), { ph: "08:00, 20:00" })}${field("cada" + i, "Cada cuántas horas", m.cadaHoras || "", { type: "number", min: 1 })}${field("dias" + i, "Días de tratamiento", m.dias || "", { type: "number", min: 1, hint: "Vacío = continuo" })}${field("ind" + i, "Indicaciones", m.indicaciones || "", { full: true })}</div></div>`; }).join("")}</div>
+    ${j.medico || j.notas ? `<p class="hint">${esc([j.medico && "Médico: " + j.medico, j.notas].filter(Boolean).join(" · "))}</p>` : ""}`,
+    async d => {
+      let n = 0; const hoy = new Date();
+      for(let i = 0; i < meds.length; i++){
+        if(!d["ok" + i] || !String(d["nombre" + i] || "").trim()) continue;
+        const hs = String(d["horas" + i] || "").split(/[,\s]+/).filter(h => /^\d{1,2}:\d{2}$/.test(h)).map(h => h.padStart(5, "0")), cada = Number(d["cada" + i]) || 0, dias = Number(d["dias" + i]) || 0;
+        await put("meds", newId(), { pacienteId: pid, nombre: String(d["nombre" + i]).trim(), dosis: String(d["dosis" + i] || "").trim(),
+          tipoHorario: hs.length ? "fijo" : "intervalo", horasFijas: hs.join(", "), cadaHoras: cada || (hs.length ? 24 : 24), horaInicio: hs[0] || "08:00",
+          inicio: ymd(hoy), fin: dias ? ymd(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + dias - 1)) : "",
+          existencia: "", porToma: 1, avisoDias: 0, recetadoPor: j.medico || "", indicaciones: String(d["ind" + i] || "").trim(), activo: true, forma: "redonda", color1: "#FFFFFF", ranura: false, marca: "", ejemplo: false });
+        n++;
+      }
+      toast(n ? `${n} medicamento${n === 1 ? "" : "s"} agregado${n === 1 ? "" : "s"}. Revise el aspecto de cada pastilla en «Editar».` : "No se agregó nada");
+    });
+}
+function verRecetaCita(cid){
+  const c = S.citas.get(cid); if(!c?.fotoReceta) return;
+  openForm(`Receta · ${esc(c.especialidad || "Consulta")} ${fCorta(c.fecha)}`, `<img src="${c.fotoReceta}" alt="Receta" style="width:100%;border-radius:12px;border:1px solid var(--line)">
+    ${c.resultado ? `<p><b>Lo que contó:</b> ${esc(c.resultado)}</p>` : ""}
+    <div class="row"><button type="button" class="btn primary" id="rxLeerCita">🤖 Leer medicamentos con IA</button></div>`, async () => {});
+  $("#rxLeerCita").onclick = () => { dlg.close(); leerReceta(c.fotoReceta, c.pacienteId); };
+}
+
+/* ---------- Sincronizar teléfonos de la familia (cifrado AES-GCM, por ntfy) ---------- */
+var SYNC = { t: null, busy: false, pulling: false, err: "" };
+function devId(){ let d = ls.get("pf-dev", ""); if(!d){ d = newId(); ls.set("pf-dev", d); } return d; }
+const devName = () => ls.get("pf-devname", "") || (SM.on ? "Teléfono de " + (firstName(SM.pid) || "la paciente") : "Otro teléfono");
+const syncOn = () => famOn() && famCfg().sync !== false && !db;
+const syncTopic = () => famCfg().topic + "-sync";
+async function syncKey(){
+  const topic = famCfg().topic; if(SYNC.key && SYNC.keyFor === topic) return SYNC.key;
+  const enc = new TextEncoder(), base = await crypto.subtle.importKey("raw", enc.encode(topic), "PBKDF2", false, ["deriveKey"]);
+  SYNC.key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: enc.encode("pastillero-familiar-sync-v1"), iterations: 150000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  SYNC.keyFor = topic; return SYNC.key;
+}
+async function gz(bytes, comprimir){ const s = new Blob([bytes]).stream().pipeThrough(comprimir ? new CompressionStream("gzip") : new DecompressionStream("gzip")); return new Uint8Array(await new Response(s).arrayBuffer()); }
+async function syncPack(){
+  const snap = { v: 1, dev: devId(), name: devName(), t: Date.now(), cols: {}, tomb: ls.get("pf-tomb", {}) };
+  COLS.forEach(c => snap.cols[c] = Object.fromEntries(S[c]));
+  let raw = new TextEncoder().encode(JSON.stringify(snap)); const comp = !!window.CompressionStream; if(comp) raw = await gz(raw, true);
+  const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await syncKey(), raw));
+  const out = new Uint8Array(14 + ct.length); out[0] = 1; out[1] = comp ? 1 : 0; out.set(iv, 2); out.set(ct, 14);
+  return { bytes: out, t: snap.t };
+}
+async function syncUnpack(bytes){
+  if(bytes[0] !== 1) throw new Error("formato desconocido");
+  let raw = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(2, 14) }, await syncKey(), bytes.slice(14)));
+  if(bytes[1] === 1) raw = await gz(raw, false);
+  return JSON.parse(new TextDecoder().decode(raw));
+}
+function syncQueue(delay = 20000){ if(typeof SYNC === "undefined" || !ready || !syncOn()) return; clearTimeout(SYNC.t); SYNC.t = setTimeout(syncPush, delay); }
+async function syncPush(){
+  if(!syncOn() || SYNC.busy) return; SYNC.busy = true;
+  try {
+    const { bytes, t } = await syncPack();
+    const r = await fetch(`${NTFY}/${syncTopic()}`, { method: "PUT", body: new Blob([bytes]), headers: { "Filename": "pastillero.bin", "Message": JSON.stringify({ dev: devId(), t }) } });
+    if(r.ok){ ls.set("pf-sync-push", t); SYNC.err = ""; } else SYNC.err = "ntfy respondió " + r.status;
+  } catch(e) { SYNC.err = String(e?.message || e); }
+  finally { SYNC.busy = false; syncStatus(); }
+}
+async function binGet(url){
+  if(window.Capacitor?.isNativePlatform?.() && window.capacitorExports){
+    const r = await natPlugin("CapacitorHttp").request({ url, method: "GET", responseType: "arraybuffer" });
+    const bin = atob(typeof r.data === "string" ? r.data : ""), u = new Uint8Array(bin.length); for(let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u;
+  }
+  const r = await fetch(url); if(!r.ok) throw new Error("HTTP " + r.status); return new Uint8Array(await r.arrayBuffer());
+}
+function syncMerge(snap){
+  let n = 0; const tomb = ls.get("pf-tomb", {});
+  for(const [k, t] of Object.entries(snap.tomb || {})) if(!(tomb[k] >= t)) tomb[k] = t;
+  for(const c of COLS) for(const [id, rec] of Object.entries(snap.cols?.[c] || {})){
+    const loc = S[c].get(id), rt = rec?._t || 0, tk = tomb[c + "|" + id];
+    if(tk && tk >= rt) continue;
+    if(!loc || rt > (loc._t || 0)){ if(JSON.stringify(loc) !== JSON.stringify(rec)){ S[c].set(id, rec); n++; } }
+  }
+  for(const [k, t] of Object.entries(tomb)){ const i = k.indexOf("|"), c = k.slice(0, i), id = k.slice(i + 1), loc = S[c]?.get(id); if(loc && (loc._t || 0) <= t){ S[c].delete(id); n++; } }
+  const lim = Date.now() - 60 * 86400000; for(const k in tomb) if(tomb[k] < lim) delete tomb[k];
+  ls.set("pf-tomb", tomb); return n;
+}
+async function syncPull(){
+  if(!syncOn() || SYNC.pulling) return; SYNC.pulling = true;
+  try {
+    const txt = await (await fetch(`${NTFY}/${syncTopic()}/json?poll=1&since=12h`)).text(), latest = {};
+    txt.split("\n").forEach(l => { let m; try { m = JSON.parse(l); } catch { return; } if(m?.event !== "message" || !m.attachment?.url) return;
+      let meta = {}; try { meta = JSON.parse(m.message); } catch {} if(!meta.dev || meta.dev === devId()) return;
+      if(m.attachment.expires && m.attachment.expires * 1000 < Date.now()) return;
+      if(!latest[meta.dev] || meta.t > latest[meta.dev].t) latest[meta.dev] = { t: meta.t, url: m.attachment.url }; });
+    const seen = ls.get("pf-sync-seen", {}), from = ls.get("pf-sync-from", {}); let changed = 0;
+    for(const [dev, x] of Object.entries(latest)){
+      if(seen[dev] >= x.t) continue;
+      const snap = await syncUnpack(await binGet(x.url)); changed += syncMerge(snap); seen[dev] = x.t; from[dev] = { name: snap.name || "Otro teléfono", t: x.t };
+    }
+    ls.set("pf-sync-seen", seen); ls.set("pf-sync-from", from); ls.set("pf-sync-pull", Date.now()); SYNC.err = "";
+    if(changed){ local.save(); render(); if(window.NAT){ NAT.sig = ""; queueNative(true); } if(SM.on) renderSAlerts(); }
+    if(Date.now() - ls.get("pf-sync-push", 0) > 2 * 3600000) syncQueue(3000);
+  } catch(e) { SYNC.err = String(e?.message || e); }
+  finally { SYNC.pulling = false; syncStatus(); }
+}
+const hace = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "hace un momento" : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`; };
+function syncStatus(){
+  const el = $("#syncSt"); if(!el) return;
+  if(!syncOn()){ el.textContent = "Sincronización apagada (necesita los avisos a la familia activados)."; return; }
+  const from = Object.values(ls.get("pf-sync-from", {})).sort((a, b) => b.t - a.t), push = ls.get("pf-sync-push", 0);
+  el.textContent = (SYNC.err ? "⚠️ " + SYNC.err + " · " : "") + (from.length ? `Recibido de ${from.map(f => `${f.name} (${hace(f.t)})`).join(", ")}` : "Aún no recibe datos de otro teléfono") + (push ? ` · Enviado ${hace(push)}` : "");
+}
+setTimeout(() => { if(ready){ syncPull(); resumenCheck(); } }, 4000);
+setInterval(() => { if(ready && document.visibilityState === "visible"){ syncPull(); resumenCheck(); } }, 5 * 60000);
+document.addEventListener("visibilitychange", () => { if(ready && document.visibilityState === "visible") syncPull(); });
+
 const famPids = () => { const real = [...S.pacientes.entries()].filter(([, p]) => !p.ejemplo).map(([id]) => id); return real.length ? real : [...S.pacientes.keys()]; };
 function famDesired(){
+  // Con varios teléfonos sincronizados, solo el de la paciente programa los avisos de "no ha marcado"
+  // (el de la familia se enteraría tarde de que ya se la tomó)
+  if(syncOn() && !SM.on) return {};
   const mins = Number(famCfg().minutos) || 45, now = Date.now(), lim = now + 70*3600000, out = {}, pids = famPids(), base = new Date();
   for(let k = 0; k < 4; k++){
     const dt = new Date(base.getFullYear(), base.getMonth(), base.getDate() + k), day = ymd(dt), slots = new Map();
@@ -2596,11 +2908,12 @@ async function famSync(){
     }
     ls.set("pf-fam-sched", sched);
     // receta por terminar: un aviso por receta
-    for(const [mid, m] of [...S.meds.entries()].filter(([, m]) => famPids().includes(m.pacienteId) && m.activo !== false && lowStock(m))){
+    const soloUno = syncOn() && !SM.on;   // con teléfonos sincronizados, estos avisos los manda solo el de la paciente
+    for(const [mid, m] of soloUno ? [] : [...S.meds.entries()].filter(([, m]) => famPids().includes(m.pacienteId) && m.activo !== false && lowStock(m))){
       const k = `pf-fam-stock-${mid}-${ymd(new Date())}`;
       if(!ls.get(k, false) && await famSend(`💊 A ${firstName(m.pacienteId)} se le acaba ${m.nombre}`, `Le quedan ${m.existencia} pastillas (≈${daysLeft(m)} días). Hay que surtir.`, 3, ["pill"])) ls.set(k, true);
     }
-    for(const r of recetasPorVencer(famPids(), recCfg().recetaDias)){
+    for(const r of soloUno ? [] : recetasPorVencer(famPids(), recCfg().recetaDias)){
       const k = `pf-fam-rec-${r.id}-${r.m.fin}`;
       if(r.dias < 0 || ls.get(k, false)) continue;
       if(await famSend(`📋 Receta de ${firstName(r.m.pacienteId)} por terminar`, `${r.m.nombre}: la receta termina ${fechaH(r.m.fin)}. Hay que pedir el resurtido.`, 3, ["clipboard"])) ls.set(k, true);
@@ -2671,7 +2984,7 @@ async function sPedirAyuda(){
     const telP = String(p.telPaciente || "").replace(/[^\d+]/g, ""), acts = [];
     if(telP) acts.push({ action: "view", label: `Llamar a ${firstName(SM.pid)}`, url: "tel:" + telP });
     if(ubic) acts.push({ action: "view", label: "Ver dónde está", url: ubic });
-    try { await famPost({ title: `🆘 ${firstName(SM.pid)} pidió ayuda`, message: `Tocó «Necesito ayuda» a las ${sHora(now.getHours()*60 + now.getMinutes())}.${ubic ? " Ubicación: " + ubic : ""}`, priority: 5, tags: ["rotating_light", "sos"], actions: acts }); ok = true; } catch {}
+    ok = await famUrgente(`🆘 ${firstName(SM.pid)} pidió ayuda`, `Tocó «Necesito ayuda» a las ${sHora(now.getHours()*60 + now.getMinutes())}.${ubic ? " Ubicación: " + ubic : ""}`, 5, ["rotating_light", "sos"], acts);
   }
   SM.panel = null; renderSPanel();
   sSay(`${ok ? "Ya le avisé a su familia." : ""}${tel ? " Ahora le marco." : ok ? "" : " No pude avisar. Use el botón de llamar de abajo."} Quédese tranquila, ya viene ayuda.`);
@@ -2688,7 +3001,8 @@ async function guardarAnimo(v){
   renderSAlerts();
   const name = firstName(SM.pid);
   if(v >= 4){
-    famSend(`🙁 ${name} dice que se siente ${ANIMOS[v-1][1].toLowerCase()}`, `Lo marcó hoy a las ${sHora(n.getHours()*60 + n.getMinutes())}. Llámale para ver cómo está.`, v === 5 ? 5 : 4, ["worried"]);
+    const telP = String(pacOf(SM.pid)?.telPaciente || "").replace(/[^\d+]/g, "");
+    famUrgente(`🙁 ${name} dice que se siente ${ANIMOS[v-1][1].toLowerCase()}`, `Lo marcó hoy a las ${sHora(n.getHours()*60 + n.getMinutes())}. Llámale para ver cómo está.`, v === 5 ? 5 : 4, ["worried"], telP ? [{ action: "view", label: `Llamar a ${name}`, url: "tel:" + telP }] : []);
     sSay(`Lamento que se sienta ${ANIMOS[v-1][1].toLowerCase()}. Ya le avisé a su familia. Si es algo fuerte, como dolor de pecho o falta de aire, toque el botón rojo del 911.`);
   } else {
     famSend(`${ANIMOS[v-1][0]} ${name} se siente ${ANIMOS[v-1][1].toLowerCase()}`, `Respondió hoy a las ${sHora(n.getHours()*60 + n.getMinutes())}.`, 2, ["sunny"]);
@@ -2913,8 +3227,8 @@ async function makePDF(){
     if(!w.per.size) txt("Sin tomas programadas en este periodo.", M, 9.5, "normal", C.mut);
     h2("Presión arterial");
     if(w.bp.length){
-      const avg = k => Math.round(w.bp.reduce((a, x) => a + x[k], 0) / w.bp.length), hi = w.bp.filter(x => x.s >= 140 || x.d >= 90).length;
-      txt(`${w.bp.length} ${w.bp.length === 1 ? "lectura" : "lecturas"} · promedio ${avg("s")}/${avg("d")} mmHg · ${hi} en 140/90 o más.`, M, 10.5, "bold");
+      const avg = k => Math.round(w.bp.reduce((a, x) => a + x[k], 0) / w.bp.length), BL = bpLim(), hi = w.bp.filter(x => ["alta","crisis"].includes(bpNivel(x.s, x.d))).length, lo2 = w.bp.filter(x => bpNivel(x.s, x.d) === "baja").length;
+      txt(`${w.bp.length} ${w.bp.length === 1 ? "lectura" : "lecturas"} · promedio ${avg("s")}/${avg("d")} mmHg · ${hi} altas (${BL.as}/${BL.ad} o más) · ${lo2} bajas (menos de ${BL.bs}/${BL.bd}).`, M, 10.5, "bold");
       if(w.bp.length >= 2){
         need(52); const gx = M + 10, gy = y + 2, gw = CW - 14, gh = 40, lo = Math.min(60, ...w.bp.map(x => x.d)) - 5, hi2 = Math.max(160, ...w.bp.map(x => x.s)) + 5;
         const X = i => gx + gw * i / (w.bp.length - 1), Y = v => gy + gh * (1 - (v - lo) / (hi2 - lo));
@@ -2926,7 +3240,7 @@ async function makePDF(){
         doc.setLineWidth(0.2); y = gy + gh + 6;
         doc.setTextColor(...C.late); doc.text("Alta (sistólica)", gx, y); doc.setTextColor(...C.cita); doc.text("Baja (diastólica)", gx + 30, y); doc.setTextColor(...C.mut); doc.text("Línea punteada: 140/90", gx + 64, y); y += 5;
       }
-      txt(w.bp.slice(-14).map(x => `${String(x.f).slice(8,10)}/${String(x.f).slice(5,7)} ${String(x.f).slice(11,16)}  ${x.s}/${x.d}`).join("   ·   "), M, 8.5, "normal", C.mut);
+      txt(w.bp.slice(-14).map(x => `${String(x.f).slice(8,10)}/${String(x.f).slice(5,7)} ${String(x.f).slice(11,16)}  ${x.s}/${x.d}${bpNivel(x.s, x.d) === "normal" ? "" : bpNivel(x.s, x.d) === "baja" ? " (BAJA)" : " (ALTA)"}`).join("   ·   "), M, 8.5, "normal", C.mut);
     } else txt("Sin lecturas en este periodo.", M, 9.5, "normal", C.mut);
     const an = [...S.registros.values()].filter(r => r.pacienteId === w.id && r.animo && String(r.fechaHora).slice(0,10) >= w.desde).sort((a,b) => String(a.fechaHora).localeCompare(b.fechaHora));
     if(an.length){
