@@ -45,7 +45,8 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:16px;line-height:1.5;margin:0}
-body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
+:root{--sat:max(env(safe-area-inset-top,0px),var(--safe-area-inset-top,0px),var(--sat-fb,0px))}
+body::before{content:"";position:fixed;inset:0 0 auto;height:var(--sat);z-index:10;background:var(--surface)}
 .wrap{max-width:980px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 40px}
 h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0;line-height:1.15}
 h2{font-size:1.35rem;font-weight:700}
@@ -57,7 +58,7 @@ button,select,input,textarea{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 
 /* Header */
-header.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
+header.top{position:sticky;top:var(--sat);z-index:5;background:var(--surface);border-bottom:1px solid var(--line)}
 .top .wrap{padding-block:12px 0;display:grid;gap:10px}
 .brand{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .brand h1{font-size:1.5rem;font-weight:800;letter-spacing:-.01em}
@@ -254,7 +255,7 @@ main,.doc,section.view{grid-template-columns:minmax(0,1fr)}
 
 /* Modo sencillo (teléfono del paciente) */
 .simple-on header.top,.simple-on .wrap{display:none}
-#simple{max-width:640px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:14px 40px;display:grid;gap:16px;font-size:1.25rem;grid-template-columns:minmax(0,1fr)}
+#simple{max-width:640px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:calc(14px + var(--sat)) 40px;display:grid;gap:16px;font-size:1.25rem;grid-template-columns:minmax(0,1fr)}
 .s-top{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap}
 .s-clock{font-family:var(--f-mono);font-size:3rem;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
 .s-date{font-size:1.25rem;color:var(--muted);font-weight:700;margin-top:4px}
@@ -2326,6 +2327,12 @@ const natId = (day, t, r) => (Math.round(Date.parse(day + "T00:00:00Z") / 864000
 async function nativeInit(){
   const C = window.Capacitor;
   if(!(C?.isNativePlatform?.() && window.capacitorLocalNotifications)) return;
+  try {
+    const t = document.createElement("div"); t.style.cssText = "position:fixed;top:0;height:var(--sat);visibility:hidden"; document.body.appendChild(t);
+    const sat = t.getBoundingClientRect().height; t.remove();
+    // Android 15+ dibuja la app debajo de la barra de estado; si el WebView no da el tamaño, dejamos un espacio seguro
+    if(sat < 1 && screen.height - window.innerHeight < 30) document.documentElement.style.setProperty("--sat-fb", "36px");
+  } catch {}
   NAT.on = true; NAT.LN = window.capacitorLocalNotifications.LocalNotifications;
   NAT.App = window.capacitorApp?.App || null; NAT.tts = window.capacitorTextToSpeech?.TextToSpeech || null;
   try {
