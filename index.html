@@ -424,6 +424,24 @@ h1,h2,h3,.name,.s-med h3,.alert strong,.card h3,.cita h3,.dose .name{overflow-wr
   .row.spread{flex-direction:column;align-items:stretch}
 }
 
+/* ===== Foto de la caja ===== */
+.caja{display:block;border:2px solid var(--line);background:#fff;border-radius:14px;padding:0;overflow:hidden;cursor:zoom-in;flex:0 0 auto}
+.caja img{display:block;width:100%;height:100%;object-fit:contain}
+.caja-big{width:100%;height:min(46vw,230px);margin-top:4px}
+.caja-sm{width:64px;height:52px;border-radius:10px}
+.caja-xs{width:46px;height:38px;border-radius:8px}
+.caja-row{width:100%;height:110px;margin-top:6px;border-radius:10px}
+.zoombox{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.85);display:grid;place-items:center;padding:14px;cursor:zoom-out}
+.zoombox[hidden]{display:none}
+.zoom-in{display:grid;gap:10px;justify-items:center;max-width:100%;max-height:100%}
+.zoom-t{color:#fff;text-align:center;font-size:1.4rem;display:grid}
+.zoom-t span{font-size:1.05rem;opacity:.85}
+.zoom-in img{max-width:96vw;max-height:72vh;border-radius:16px;background:#fff}
+.zoom-in p{color:#fff;opacity:.7;margin:0}
+.pf2{display:flex;gap:6px;width:100%}
+.pf2 button{flex:1;border:2px solid var(--line);background:var(--surface);border-radius:10px;padding:6px 2px;font-weight:700;font-size:.8rem;color:var(--ink);cursor:pointer}
+.ptile{border:2px dashed var(--line);background:var(--bg);border-radius:16px;padding:8px;display:grid;justify-items:center;gap:6px;color:var(--ink);font-weight:700;font-size:.85rem;text-align:center}
+.ptile .fotos{display:flex;gap:6px;align-items:center;justify-content:center}
 /* ===== Ficha médica de emergencia ===== */
 .ficha{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:grid;place-items:start center;overflow:auto;padding:12px}
 .ficha[hidden]{display:none}
@@ -984,7 +1002,7 @@ function renderHoy(doses, late, due, fut, soon, day, tomorrow, nowMin){
     const diff = next.t - nowMin;
     const inTxt = diff <= 0 ? "ahora" : diff < 60 ? `en ${diff} min` : `en ${Math.floor(diff/60)} h ${diff%60} min`;
     $("#next").innerHTML = `<div class="next"><div><div class="lbl">Próxima toma</div><div class="time">${hm(next.t)}</div><div class="in muted">${inTxt}</div></div>
-      <div class="medname" style="gap:16px">${pillSVG(next.med,72)}<div style="min-width:0"><h3 style="font-size:1.35rem">${esc(next.med.nombre)} <span class="muted" style="font-weight:500">${esc(next.med.dosis||"")}</span></h3>
+      <div class="medname" style="gap:16px">${pillSVG(next.med,72)}${cajaIMG(next.med, next.medId, "caja caja-sm")}<div style="min-width:0"><h3 style="font-size:1.35rem">${esc(next.med.nombre)} <span class="muted" style="font-weight:500">${esc(next.med.dosis||"")}</span></h3>
       <div class="muted"><span class="pdot" style="background:${esc(pacColor(next.med.pacienteId))}"></span>${esc(pacName(next.med.pacienteId))}${next.med.indicaciones?" · "+esc(next.med.indicaciones):""}</div></div></div>
       <div class="row"><button class="btn primary" data-w data-mark="${next.medId}|${next.t}|tomada">Ya la tomó</button></div></div>`;
   } else if(doses.length){
@@ -999,7 +1017,7 @@ function renderHoy(doses, late, due, fut, soon, day, tomorrow, nowMin){
     const byHour = new Map(); doses.forEach(d => { if(!byHour.has(d.t)) byHour.set(d.t, []); byHour.get(d.t).push(d); });
     $("#strip").innerHTML = [...byHour.entries()].map(([t,ds]) => `<div class="slot"><div class="hr">${hm(t)}</div><div class="doses">${ds.map(d => `
       <div class="dose st-${d.st}"><div class="bar"></div>
-        <div class="medname">${pillSVG(d.med,40)}<div style="min-width:0"><div class="name">${esc(d.med.nombre)} <span class="muted" style="font-weight:400">${esc(d.med.dosis||"")}</span></div>
+        <div class="medname">${pillSVG(d.med,40)}${cajaIMG(d.med, d.medId, "caja caja-xs")}<div style="min-width:0"><div class="name">${esc(d.med.nombre)} <span class="muted" style="font-weight:400">${esc(d.med.dosis||"")}</span></div>
         <div class="meta"><span class="pdot" style="background:${esc(pacColor(d.med.pacienteId))}"></span>${esc(pacName(d.med.pacienteId))}${d.med.indicaciones?" · "+esc(d.med.indicaciones):""}${d.toma?` · marcada ${new Date(d.toma.registradoEn).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"})}`:""}</div></div></div>
         <div class="acts"><span class="tag ${d.st}">${STLABEL[d.st]}</span>
           <button class="btn small ${d.st==="tomada"?"":"primary"}" data-w data-mark="${d.medId}|${d.t}|tomada">${d.st==="tomada"?"Deshacer":"Tomada"}</button>
@@ -1027,7 +1045,7 @@ function renderMeds(){
   if(!list.length){ $("#medList").innerHTML = emptyState("Sin medicamentos", S.pacientes.size?"Agrega el primero con su dosis y horario.":"Primero agrega un paciente.", S.pacientes.size?"+ Agregar medicamento":"+ Agregar paciente");
     const b=$("#medList").querySelector("[data-empty]"); if(b) b.onclick = () => S.pacientes.size?openMed():openPaciente(); return; }
   $("#medList").innerHTML = list.map(([id,m]) => `<div class="card" style="${m.activo===false?"opacity:.6":""}">
-    <div class="head"><div class="medname" style="gap:14px">${pillSVG(m,56)}<div style="min-width:0"><h3>${esc(m.nombre)} <span class="muted" style="font-weight:500">${esc(m.dosis||"")}</span></h3>
+    <div class="head"><div class="medname" style="gap:14px">${pillSVG(m,56)}${cajaIMG(m, id, "caja caja-sm")}<div style="min-width:0"><h3>${esc(m.nombre)} <span class="muted" style="font-weight:500">${esc(m.dosis||"")}</span></h3>
       <div class="muted" style="font-size:.9rem"><span class="pdot" style="background:${esc(pacColor(m.pacienteId))}"></span>${esc(pacName(m.pacienteId))}${m.ejemplo?' · <span class="tag pendiente">Ejemplo</span>':""}${m.activo===false?' · <span class="tag omitida">Suspendido</span>':""}</div></div></div>
       <div class="row" style="gap:6px"><button class="btn small ghost" data-w data-surtir="${id}">+ Surtido</button><button class="btn small ghost" data-w data-edit-med="${id}">Editar</button></div></div>
     <dl class="kv"><dt>Aspecto</dt><dd>${pillDesc(m)}</dd><dt>Horario</dt><dd class="mono">${doseTimes(m).map(hm).join("  ")}</dd>
@@ -1155,6 +1173,12 @@ function pillPicker(m){
     <div class="pillopts"><label class="chk" for="f-ranura"><input type="checkbox" id="f-ranura" name="ranura" ${m.ranura?"checked":""}> Tiene ranura para partir</label>
       <div class="row" style="gap:8px;width:100%"><label class="btn small ghost" for="f-pillfile">${m.fotoPill ? "Cambiar foto real" : "Usar foto real de la pastilla…"}</label><input type="file" id="f-pillfile" accept="image/*" hidden><button type="button" class="btn small ghost" id="pillFotoQuitar" ${m.fotoPill?"":"hidden"}>Quitar foto</button><span class="hint">La foto se ve en lugar del dibujo.</span></div>
       <input type="hidden" name="fotoPill" id="f-fotoPill" value="${esc(m.fotoPill||"")}">
+      <div style="width:100%;display:grid;gap:8px;margin-top:4px">
+        <div class="lbl">Foto de la caja</div>
+        <img id="cajaPrev" alt="Caja" style="width:100%;max-height:200px;object-fit:contain;border-radius:12px;border:1px solid var(--line);background:#fff" ${okFoto(m.fotoCaja) ? `src="${m.fotoCaja}"` : "hidden"}>
+        <div class="row" style="gap:8px"><label class="btn small ghost" for="f-cajafile">${okFoto(m.fotoCaja) ? "Cambiar foto de la caja" : "📦 Tomar foto de la caja…"}</label><input type="file" id="f-cajafile" accept="image/*" capture="environment" hidden><button type="button" class="btn small ghost" id="cajaQuitar" ${okFoto(m.fotoCaja)?"":"hidden"}>Quitar</button><span class="hint">Se muestra grande cuando le toca la pastilla.</span></div>
+        <input type="hidden" name="fotoCaja" id="f-fotoCaja" value="${esc(m.fotoCaja||"")}">
+      </div>
       <div class="field" style="flex:1;min-width:150px"><label for="f-marca">Grabado o letras</label><input id="f-marca" name="marca" maxlength="6" value="${esc(m.marca||"")}" placeholder="Ej. 50, M, P"></div></div>
   </div></div>`;
 }
@@ -1177,6 +1201,12 @@ function wirePillPicker(){
     catch { toast("No pude abrir esa imagen. Prueba con una foto JPG o PNG."); }
   };
   $("#pillFotoQuitar").onclick = () => { $("#f-fotoPill").value = ""; $("#pillFotoQuitar").hidden = true; update(); };
+  $("#f-cajafile").onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ""; if(!f) return;
+    try { const u = await photoToDataURL(f, 900, true); $("#f-fotoCaja").value = u; $("#cajaPrev").src = u; $("#cajaPrev").hidden = false; $("#cajaQuitar").hidden = false; }
+    catch { toast("No pude abrir esa imagen. Prueba con una foto JPG o PNG."); }
+  };
+  $("#cajaQuitar").onclick = () => { $("#f-fotoCaja").value = ""; $("#cajaPrev").hidden = true; $("#cajaQuitar").hidden = true; };
   update();
 }
 function openMed(id){
@@ -1302,7 +1332,7 @@ async function syncRemote(){
   }catch{}
 }
 document.addEventListener("visibilitychange", () => { if(!document.hidden) syncRemote(); });
-const APP_VER = "12 dic 2026";
+const APP_VER = "12 dic 2026 (b)";
 document.documentElement.setAttribute("lang", "es");
 document.querySelectorAll(".appver").forEach(e => e.textContent = "versión " + APP_VER);
 if(!window.claude){
@@ -1790,6 +1820,16 @@ $("#micBtn").onclick = () => {
 };
 
 /* Ajustes: foto, nombre y voz */
+/* Foto de la caja del medicamento (se toca para verla grande) */
+const okFoto = u => /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(u || "");
+function cajaIMG(m, id, cls = "caja"){ return okFoto(m?.fotoCaja) ? `<button type="button" class="${cls}" data-zoom="${esc(id)}" aria-label="Ver la caja de ${esc(m.nombre)} en grande"><img src="${m.fotoCaja}" alt="Caja de ${esc(m.nombre)}"></button>` : ""; }
+function zoomCaja(id){
+  const m = S.meds.get(id); if(!okFoto(m?.fotoCaja)) return;
+  let el = $("#zoomBox"); if(!el){ el = document.createElement("div"); el.id = "zoomBox"; el.className = "zoombox"; document.body.appendChild(el); el.onclick = () => { el.hidden = true; }; }
+  el.innerHTML = `<div class="zoom-in"><div class="zoom-t"><b>${esc(m.nombre)}</b><span>${esc(m.dosis || "")}</span></div><img src="${m.fotoCaja}" alt="Caja de ${esc(m.nombre)}"><p>Toque para cerrar</p></div>`;
+  el.hidden = false;
+}
+document.addEventListener("click", e => { const b = e.target.closest("[data-zoom]"); if(b){ e.preventDefault(); e.stopPropagation(); zoomCaja(b.dataset.zoom); } }, true);
 async function photoToDataURL(file, size = 320, wide = false){
   const url = URL.createObjectURL(file);
   try{
@@ -2031,7 +2071,7 @@ async function sTake(list){
 }
 function sRow(d){
   const taken = d.st==="tomada";
-  return `<div class="s-row ${taken?"taken":""}">${pillSVG(d.med,52)}<div style="min-width:0"><span class="s-t">${sHora(d.t)}</span><b>${esc(d.med.nombre)}</b><span class="hint">${esc(sMedLine(d.med))}</span></div>${taken ? `<span class="s-ok">✓ Tomada</span>` : d.st==="omitida" ? `<span class="hint">Omitida</span>` : `<button class="s-small" data-stake="${d.medId}|${d.t}">Ya</button>`}</div>`;
+  return `<div class="s-row ${taken?"taken":""}">${pillSVG(d.med,52)}<div style="min-width:0"><span class="s-t">${sHora(d.t)}</span><b>${esc(d.med.nombre)}</b><span class="hint">${esc(sMedLine(d.med))}</span>${cajaIMG(d.med, d.medId, "caja caja-row")}</div>${taken ? `<span class="s-ok">✓ Tomada</span>` : d.st==="omitida" ? `<span class="hint">Omitida</span>` : `<button class="s-small" data-stake="${d.medId}|${d.t}">Ya</button>`}</div>`;
 }
 function renderSimple(){
   if(!SM.on) return;
@@ -2062,12 +2102,12 @@ function renderSimple(){
   let h;
   if(due.length === 1){
     const d = due[0];
-    h = `<div class="s-now due"><div class="s-lbl">${d.st === "atrasada" ? "Sin marcar · " + sHora(d.t) : "Ahora le toca · " + sHora(d.t)}</div><div class="s-med">${pillSVG(d.med,96)}<div style="min-width:0"><h3>${esc(d.med.nombre)}</h3><p>${esc(sMedLine(d.med))}</p></div></div><button class="s-big" id="sTakeAll">Ya me la tomé</button></div>`;
+    h = `<div class="s-now due"><div class="s-lbl">${d.st === "atrasada" ? "Sin marcar · " + sHora(d.t) : "Ahora le toca · " + sHora(d.t)}</div><div class="s-med">${pillSVG(d.med,96)}<div style="min-width:0"><h3>${esc(d.med.nombre)}</h3><p>${esc(sMedLine(d.med))}</p></div></div>${cajaIMG(d.med, d.medId, "caja caja-big")}<button class="s-big" id="sTakeAll">Ya me la tomé</button></div>`;
   } else if(due.length > 1){
     h = `<div class="s-now due"><div class="s-lbl">${due.some(d => d.st === "ahora") ? "Ahora le tocan " + due.length : "Pastillas sin marcar"}</div>${due.map(sRow).join("")}<button class="s-big" id="sTakeAll">Ya me las tomé todas</button></div>`;
   } else if(nx){
     const g = ds.filter(d => d.st==="pendiente" && d.t===nx.t);
-    h = `<div class="s-now"><div class="s-lbl">Su siguiente pastilla</div><div class="s-time">${horaH(nx.t).replace(/^(la|las) /,"")}</div>${g.map(d => `<div class="s-med">${pillSVG(d.med,72)}<div style="min-width:0"><h3>${esc(d.med.nombre)}</h3><p>${esc(sMedLine(d.med))}</p></div></div>`).join("")}<p class="hint" style="margin:0;font-size:1.05rem">Hoy lleva ${ds.filter(d=>d.st==="tomada").length} de ${ds.length} tomas.</p></div>`;
+    h = `<div class="s-now"><div class="s-lbl">Su siguiente pastilla</div><div class="s-time">${horaH(nx.t).replace(/^(la|las) /,"")}</div>${g.map(d => `<div class="s-med">${pillSVG(d.med,72)}${cajaIMG(d.med, d.medId, "caja caja-sm")}<div style="min-width:0"><h3>${esc(d.med.nombre)}</h3><p>${esc(sMedLine(d.med))}</p></div></div>`).join("")}<p class="hint" style="margin:0;font-size:1.05rem">Hoy lleva ${ds.filter(d=>d.st==="tomada").length} de ${ds.length} tomas.</p></div>`;
   } else {
     h = `<div class="s-now done"><div class="s-lbl">Hoy</div><h3 style="font-size:1.6rem">${ds.length ? "Ya se tomó todas sus pastillas de hoy. ¡Muy bien!" : "Hoy no tiene pastillas anotadas."}</h3></div>`;
   }
@@ -2098,8 +2138,9 @@ function renderSPanel(){
     const ds = sDoses();
     const meds = [...S.meds.entries()].filter(([, m]) => m.pacienteId === SM.pid && activeOn(m, ymd(new Date())));
     box.innerHTML = `<div class="s-panel"><h3>Mis pastillas de hoy</h3>${ds.map(sRow).join("") || "<p>Hoy no tiene pastillas anotadas.</p>"}
-      ${meds.length ? `<h3 style="font-size:1.2rem;margin-top:6px">Fotos de sus pastillas</h3><p class="hint" style="margin:0;font-size:1rem">Toque una para tomarle foto a la pastilla de verdad.</p>
-      <div class="pfotos">${meds.map(([id, m]) => `<button type="button" data-pfoto="${esc(id)}">${pillSVG(m, 56)}<span>${esc(m.nombre)}</span></button>`).join("")}</div>` : ""}</div>`;
+      ${meds.length ? `<h3 style="font-size:1.2rem;margin-top:6px">Fotos de sus pastillas y cajas</h3><p class="hint" style="margin:0;font-size:1rem">Tómele foto a la pastilla y a su caja para reconocerlas bien.</p>
+      <div class="pfotos">${meds.map(([id, m]) => `<div class="ptile"><div class="fotos">${pillSVG(m, 48)}${cajaIMG(m, id, "caja caja-sm")}</div><span>${esc(m.nombre)}</span>
+        <div class="pf2"><button type="button" data-pfoto="${esc(id)}">💊 Pastilla</button><button type="button" data-pcaja="${esc(id)}">📦 Caja</button></div></div>`).join("")}</div>` : ""}</div>`;
   } else if(SM.panel === "cita"){
     const { c } = sCitaText();
     box.innerHTML = c ? `<div class="s-panel"><h3>Mi próxima cita</h3><div class="s-time" style="font-size:1.7rem">${esc(fechaH(c.fecha).replace(/^el /,"").replace(/^./, x => x.toUpperCase()))}</div><div style="font-size:1.4rem;font-weight:800">${esc(horaH(toMin(c.hora)).replace(/^(la|las) /,""))}</div><div><b>${esc(c.especialidad||"Consulta")}</b>${c.lugar ? `<br>${esc(c.lugar)}` : ""}</div>${c.preparacion ? `<div class="alert due" style="font-size:1.1rem"><div class="txt"><strong>Recuerde</strong><p>${esc(c.preparacion)}</p></div></div>` : ""}</div>`
@@ -2187,8 +2228,8 @@ $("#simple").addEventListener("click", e => {
 });
 $("#sMic").onclick = () => sListen();
 $("#simple").addEventListener("click", e => {
-  const b = e.target.closest("[data-pfoto]"); if(!b) return;
-  AS.interacted = true; SM.camFor = { tipo: "pastilla", id: b.dataset.pfoto }; $("#sCam").click();
+  const b = e.target.closest("[data-pfoto],[data-pcaja]"); if(!b) return;
+  AS.interacted = true; SM.camFor = b.dataset.pcaja ? { tipo: "caja", id: b.dataset.pcaja } : { tipo: "pastilla", id: b.dataset.pfoto }; $("#sCam").click();
 });
 $("#sCam").onchange = async e => {
   const f = e.target.files[0]; e.target.value = ""; const dest = SM.camFor; SM.camFor = null;
@@ -2198,6 +2239,10 @@ $("#sCam").onchange = async e => {
       const m = S.meds.get(dest.id); if(!m) return;
       await put("meds", dest.id, { ...m, fotoPill: await photoToDataURL(f, 200) });
       renderSPanel(); sSay(`Listo, ya guardé la foto de su ${m.nombre}.`);
+    } else if(dest.tipo === "caja"){
+      const m = S.meds.get(dest.id); if(!m) return;
+      await put("meds", dest.id, { ...m, fotoCaja: await photoToDataURL(f, 900, true) });
+      renderSPanel(); sSay(`Listo, ya guardé la foto de la caja de ${m.nombre}. Se la voy a enseñar cuando le toque.`);
     } else if(dest.tipo === "receta"){
       const c = S.citas.get(dest.id); if(!c) return;
       const foto = await photoToDataURL(f, 1280, true);
